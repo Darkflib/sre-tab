@@ -54,7 +54,7 @@ ENGINE=${CONTAINER_ENGINE:-podman}
 IMAGE=${SRE_TAB_IMAGE:-sre-tab:smoke}
 PORT=${SMOKE_PORT:-18080}
 
-PG_IMAGE=docker.io/library/postgres:18-trixie@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+PG_IMAGE=docker.io/library/postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CADDY_IMAGE=docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 NET=sre-tab-smoke
