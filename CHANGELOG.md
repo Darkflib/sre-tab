@@ -710,7 +710,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Advisory-carrying dependencies bumped, none of them shipped.** In
   `uv.lock`, filelock 4.2.4 → 4.3.3 and mako 1.4.1 → 1.4.3 (transitive; 32
   advisories). In the frontend's dev tree, happy-dom 20.12.2 → 21.0.4 and
-  vite 8.2.2 → 8.3.3, with cross-spawn, zod, source-map-js, ws,
+  vite 8.2.2 → 8.3.8, with cross-spawn, zod, source-map-js, ws,
   brace-expansion and minimatch refreshed in range. In the doc checks,
   happy-dom → 21.0.4, dompurify → 3.5.1, ws → 8.23.1, and katex forced to
   0.18.2 by an `overrides` entry: mermaid 11 asks for `^0.16`, and the
