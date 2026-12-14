@@ -107,6 +107,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Cheap, and it catches both halves of the breakage a link can
       # suffer: a moved file, and a reworded heading. External URLs are not

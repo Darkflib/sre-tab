@@ -690,6 +690,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of published ports, which says the same two things in a form the shell acts
   on, and it was seen to go red on that same sabotage and on a second one that
   stops the installer removing a stale drop-in.
+
+### Security
+
+- **CI no longer restores dependency caches or keeps the job token on
+  disk.** `ci.yml` publishes from tag and main pushes, and a cache one run
+  on main writes is restored by the next, so whatever could write it could
+  plant files in a release build. setup-uv and setup-node now run with
+  caching off in every job (setup-node v7 caches unless told not to).
+  Limiting caches to pull requests was tried and dropped: a PR restores only
+  what its own ref or main wrote, so with main not writing there is nothing
+  to restore. Every checkout in both workflows sets
+  `persist-credentials: false`; nothing here pushes through git. zizmor
+  1.33.1 went from 17 findings to none.
+
+- **Dependabot waits seven days before proposing a release**, matching the
+  reasoning behind Renovate's `minimumReleaseAge`.
+
+- **Advisory-carrying dependencies bumped, none of them shipped.** In
+  `uv.lock`, filelock 4.2.4 → 4.3.3 and mako 1.4.1 → 1.4.3 (transitive; 32
+  advisories). In the frontend's dev tree, happy-dom 20.12.2 → 21.0.4 and
+  vite 8.2.2 → 8.3.3, with cross-spawn, zod, source-map-js, ws,
+  brace-expansion and minimatch refreshed in range. In the doc checks,
+  happy-dom → 21.0.4, dompurify → 3.5.1, ws → 8.23.1, and katex forced to
+  0.18.2 by an `overrides` entry: mermaid 11 asks for `^0.16`, and the
+  alternative was mermaid 12, a grammar major further from whatever GitHub
+  renders with. Every version was resolved with `--before` seven days ago,
+  so none is younger than the cooldown above. OSV reports nothing against
+  any of the three lockfiles.
 ## [1.1.0] - 2026-09-02
 
 ### Added
