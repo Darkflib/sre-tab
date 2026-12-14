@@ -52,6 +52,25 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Two settings recur on every job below and are explained once, here.
+#
+# `persist-credentials: false` on every checkout. Nothing in this workflow
+# talks to the remote through git — `gh` reads GH_TOKEN from the step's
+# environment, and the git commands that remain (`ls-files`, `diff`,
+# `tag --list`) are local. Left at the default, the job token sits in
+# .git/config for the life of the job, where any later step, dependency,
+# or uploaded artifact can read it.
+#
+# No dependency caches (`enable-cache: false` on setup-uv,
+# `package-manager-cache: false` on setup-node, which otherwise caches by
+# default). This workflow publishes: a tag or main push runs the same jobs
+# as `publish`, and a cache written by one run on main is restored by the
+# next. Whatever can write that cache can therefore plant files in a
+# release build. Restricting caches to pull requests does not rescue the
+# speed-up either: a PR may only restore caches its own ref or main wrote,
+# so with main no longer writing there is nothing to restore. The cost is
+# the download time of uv.lock and package-lock.json per job, tens of
+# seconds. zizmor's cache-poisoning audit is the check for this.
 jobs:
   # Cheapest checks first, in one job, so the ordering is the feedback
   # ordering: formatting fails in seconds, mypy in tens of seconds, the test
@@ -62,6 +81,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Before setup-python on purpose. `publish` runs release-metadata.py
       # with the runner image's own python3, which nothing else in this
@@ -90,7 +111,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.9"
-          enable-cache: true
+          enable-cache: false
       - run: uv sync --locked --all-groups
 
       - name: ruff format
@@ -140,13 +161,15 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.9"
-          enable-cache: true
+          enable-cache: false
       - run: uv sync --locked --all-groups
       - name: pytest — PostgreSQL dialect paths, advisory locks, migrations
         env:
@@ -162,13 +185,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.9"
-          enable-cache: true
+          enable-cache: false
       - run: uv sync --locked --all-groups
       # --skip-editable: uv installs the project itself into the venv, and
       # there is no "sre-tab" on PyPI to look up. Everything else in the
@@ -179,10 +204,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
+          package-manager-cache: false
 
       # No `npm ci` first, deliberately: npm audit resolves the advisory set
       # from package-lock.json alone, so this needs neither a node_modules
-      # tree nor the cache the frontend job populates.
+      # tree nor a populated npm cache.
       #
       # The gate is the production tree at high and critical. The split is a
       # policy choice, and the policy is chosen to survive contact:
@@ -227,13 +253,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.9"
-          enable-cache: true
+          enable-cache: false
 
       # Run from an ephemeral tool environment rather than the project's
       # locked dependency set: semgrep is a large tree that the application
@@ -303,11 +331,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
       - run: npm ci --no-audit --no-fund
         working-directory: frontend
 
@@ -385,6 +414,8 @@ jobs:
       image-id: ${{ steps.build.outputs.image-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install Podman
         run: sudo apt-get update && sudo apt-get install --yes podman
@@ -670,6 +701,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-tags: true
+          persist-credentials: false
 
       - name: Install Podman
         run: sudo apt-get update && sudo apt-get install --yes podman

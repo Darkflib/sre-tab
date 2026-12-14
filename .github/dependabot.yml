@@ -1,10 +1,18 @@
 version: 2
+# Each ecosystem waits a week before proposing a release, so a version
+# yanked shortly after publication — the usual shape of a compromised
+# package — is never adopted by a bot before a human has seen it. Same
+# reasoning as Renovate's minimumReleaseAge in renovate.json5.
 updates:
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
