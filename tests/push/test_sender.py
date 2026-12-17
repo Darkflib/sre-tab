@@ -317,3 +317,69 @@ def test_push_is_off_when_no_usable_subject_can_be_signed(
         vapid_private_key=SecretStr(VAPID_PRIVATE_KEY),
     )
     assert (configured_vapid(settings) is not None) is usable
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (httpx.Response(201), Outcome.DELIVERED),
+        (httpx.Response(410), Outcome.GONE),
+        (httpx.Response(503), Outcome.FAILED),
+        (httpx.ConnectError("refused"), Outcome.FAILED),
+    ],
+    ids=["delivered", "gone", "refused", "network-error"],
+)
+def test_send_never_logs_the_capability_url(
+    make_browser: Callable[..., Browser],
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    reply: httpx.Response | Exception,
+    expected: Outcome,
+) -> None:
+    """Through ``send`` itself, under the production logging chain: the
+    endpoint's path and query string reach neither httpx's stdlib logger
+    nor structlog's output, whatever the push service answers."""
+    import logging
+
+    import structlog
+    from pydantic import SecretStr
+
+    from app.logging import configure_logging
+    from app.settings import Settings
+
+    browser = make_browser(
+        endpoint="https://fcm.googleapis.com/fcm/send/path-secret-token?q=query-secret-token"
+    )
+    configure_logging(
+        Settings(  # type: ignore[call-arg]
+            _env_file=None,
+            database_url="sqlite://",
+            session_secret=SecretStr("test-session-secret"),
+            log_json=True,
+        )
+    )
+    try:
+        caplog.set_level(logging.DEBUG)
+        with respx.mock:
+            route = respx.post(browser.endpoint)
+            if isinstance(reply, Exception):
+                route.mock(side_effect=reply)
+            else:
+                route.mock(return_value=reply)
+            with build_client() as client:
+                outcome = send(
+                    client,
+                    vapid.load(VAPID_PRIVATE_KEY),
+                    _target(browser),
+                    MESSAGE,
+                    subject="mailto:ops@example.org",
+                )
+    finally:
+        structlog.reset_defaults()
+
+    assert outcome is expected
+    logged = caplog.text + capsys.readouterr().out
+    assert "secret-token" not in logged
+    if expected is not Outcome.DELIVERED:
+        # Not a silent pass: the failure was logged, and by host.
+        assert "fcm.googleapis.com" in logged
