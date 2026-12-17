@@ -92,11 +92,15 @@ class Target:
 def encrypt(payload: bytes, *, p256dh: str, auth: str) -> bytes:
     """RFC 8291 ``aes128gcm`` content encoding, with a fresh sender key
     and salt for every message."""
+    # RFC 8291 fixes the ECDH curve at P-256; the subscriber's key is
+    # P-256, so no other curve can agree a secret with it.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
+    sender_key = ec.generate_private_key(ec.SECP256R1())
     return bytes(
         http_ece.encrypt(
             payload,
             salt=os.urandom(16),
-            private_key=ec.generate_private_key(ec.SECP256R1()),
+            private_key=sender_key,
             dh=vapid_keys.b64url_decode(p256dh),
             auth_secret=vapid_keys.b64url_decode(auth),
             version="aes128gcm",

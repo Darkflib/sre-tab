@@ -37,6 +37,8 @@ def b64url_decode(text: str) -> bytes:
 
 def generate_private_key() -> str:
     """A fresh private key as base64url of its raw 32 bytes."""
+    # RFC 8292 requires ES256, so P-256: push services refuse any other curve.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     key = ec.generate_private_key(ec.SECP256R1())
     return b64url(key.private_numbers().private_value.to_bytes(32, "big"))
 
