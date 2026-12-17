@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { savePushSubscription } from '../api/endpoints';
 
-import { enablePush } from './push';
+import { enablePush, releasePushSubscription } from './push';
 
 vi.mock('../api/endpoints', () => ({
   savePushSubscription: vi.fn(),
@@ -71,5 +71,34 @@ describe('enablePush', () => {
     subscription.unsubscribe.mockRejectedValue(new Error('unsubscribe failed'));
 
     await expect(enablePush(PUBLIC_KEY)).rejects.toBe(failure);
+  });
+});
+
+describe('releasePushSubscription', () => {
+  it('lets this browser’s subscription go and tells the server', async () => {
+    const { deletePushSubscription } = await import('../api/endpoints');
+    const pushManager = { getSubscription: vi.fn(() => Promise.resolve(subscription)) };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: vi.fn(() => Promise.resolve({ pushManager })) },
+    });
+    vi.mocked(deletePushSubscription).mockResolvedValue(undefined);
+
+    await releasePushSubscription();
+
+    expect(subscription.unsubscribe).toHaveBeenCalledOnce();
+    expect(deletePushSubscription).toHaveBeenCalledWith(subscription.endpoint);
+  });
+
+  it('never stops a sign-out, whatever fails', async () => {
+    const { deletePushSubscription } = await import('../api/endpoints');
+    const pushManager = { getSubscription: vi.fn(() => Promise.resolve(subscription)) };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: vi.fn(() => Promise.resolve({ pushManager })) },
+    });
+    vi.mocked(deletePushSubscription).mockRejectedValue(new Error('offline'));
+
+    await expect(releasePushSubscription()).resolves.toBeUndefined();
   });
 });

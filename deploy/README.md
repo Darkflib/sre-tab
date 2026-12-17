@@ -1317,7 +1317,7 @@ deployment that has not opted in. It arrives as a drop-in instead, the same
 mechanism as [the published port](#the-published-port):
 
 ```sh
-sre-tab generate-vapid-key | podman secret create sre-tab-vapid-private-key -
+sre-tab generate-vapid-key | sudo podman secret create sre-tab-vapid-private-key -
 ```
 
 ```ini
@@ -1326,13 +1326,16 @@ sre-tab generate-vapid-key | podman secret create sre-tab-vapid-private-key -
 Secret=sre-tab-vapid-private-key,type=env,target=VAPID_PRIVATE_KEY
 ```
 
-then `systemctl daemon-reload && systemctl restart sre-tab`. The command can
+then `sudo systemctl daemon-reload && sudo systemctl restart sre-tab`. The
+secret goes in root's podman store, where the system unit looks; a plain
+`podman secret create` puts it in your own, and the unit will not start. The command can
 run from the application image (`podman run --rm ghcr.io/darkflib/sre-tab:…
 sre-tab generate-vapid-key`) on a host with no Python. It
 prints the key alone on stdout, so the pipe stores the key and nothing else,
 and the derived public key on stderr.
 
-`VAPID_SUBJECT` (a `mailto:` or `https:` URL; `APP_BASE_URL` when empty) and
+`VAPID_SUBJECT` (a `mailto:` address or a bare `https://host`; the https host
+of `APP_BASE_URL` when empty, and push stays off if there is none) and
 `PUSH_DIGEST_INTERVAL_MINUTES` are not secret and go in `app.env` if they need
 changing.
 
@@ -1346,7 +1349,10 @@ get, and deleting on it would let one bad deploy unsubscribe everyone.
 Checking it works: Settings → Notifications → *Send a test* on a subscribed
 device. The journal logs `push_test_sent` with delivered, removed, and failed
 counts, and a refusal as `push_send_refused` with the push service's host and
-status. The endpoint itself is never logged, because it is a capability URL.
+status. The endpoint itself is never logged, because it is a capability URL:
+httpx's own request log is held at WARNING, and the access log drops query
+strings. A subject py-vapid will not sign with turns push off at start, logged
+as `push_disabled` with the reason.
 
 ## Backups
 

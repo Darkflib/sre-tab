@@ -121,7 +121,8 @@ Safari on iOS installs it from Share → Add to Home Screen.
   path on this origin. On iOS it works only in the installed app, which the
   screen says rather than calling the browser unsupported. The subscription
   is re-sent once per sign-in, so the server's copy follows the browser and
-  the device follows whoever is signed in on it.
+  the device follows whoever is signed in on it. Signing out lets it go, so
+  a device nobody is signed in on receives nobody's digest.
 - **Checks.** `src/pwa/*.test.ts` hold the manifest, icons, and the
   worker's routing and notification rules. `npm run check:pwa` builds nothing itself: run it
   after `npm run build`. It serves `dist/` the way the Caddyfile does and

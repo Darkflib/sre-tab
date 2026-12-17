@@ -59,10 +59,27 @@ function messageOf(cause: unknown): string {
   return 'Something went wrong.';
 }
 
-function describeTest(result: PushTestResult): string {
-  if (result.delivered > 0) return 'Sent. It should arrive in a few seconds.';
-  if (result.removed > 0) return 'This device’s subscription had expired. Turn notifications off and on again.';
-  return 'The push service did not accept it. Try again in a minute.';
+function devices(count: number): string {
+  return `${String(count)} device${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * The test goes to every device the person has subscribed, and the counts
+ * come back for all of them together, so none of this can be said about
+ * this device in particular.
+ */
+export function describeTest(result: PushTestResult): string {
+  const parts: string[] = [];
+  if (result.delivered > 0) parts.push(`Sent to ${devices(result.delivered)}. It should arrive in a few seconds.`);
+  if (result.removed > 0) {
+    parts.push(
+      `${devices(result.removed)} had stopped accepting notifications and ${result.removed === 1 ? 'was' : 'were'} removed. Turn notifications on again there.`,
+    );
+  }
+  if (result.failed > 0) {
+    parts.push(`The push service did not accept it for ${devices(result.failed)}. Try again in a minute.`);
+  }
+  return parts.join(' ') || 'No device is subscribed.';
 }
 
 export function NotificationsSection({ deps = browserDeps }: { deps?: NotificationsDeps }) {

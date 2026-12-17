@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PushStatus } from '../api/types';
-import { NotificationsSection, type NotificationsDeps } from './NotificationsSection';
+import { describeTest, NotificationsSection, type NotificationsDeps } from './NotificationsSection';
 
 /**
  * Mounted for real with the browser half injected: happy-dom has no
@@ -159,5 +159,24 @@ describe('NotificationsSection', () => {
     await render(deps({ support: () => 'unsupported' }));
     expect(host.textContent).toContain('This browser cannot receive notifications.');
     expect(host.querySelectorAll('button')).toHaveLength(0);
+  });
+});
+
+describe('describeTest', () => {
+  it('reports the whole account, since the counts cannot single out this device', () => {
+    expect(describeTest({ delivered: 0, removed: 1, failed: 1 })).toBe(
+      '1 device had stopped accepting notifications and was removed. Turn notifications on again there. ' +
+        'The push service did not accept it for 1 device. Try again in a minute.',
+    );
+  });
+
+  it('does not hide a failure behind another device’s success', () => {
+    const text = describeTest({ delivered: 2, removed: 0, failed: 1 });
+    expect(text).toContain('Sent to 2 devices.');
+    expect(text).toContain('did not accept it for 1 device');
+  });
+
+  it('says so when nothing was subscribed', () => {
+    expect(describeTest({ delivered: 0, removed: 0, failed: 0 })).toBe('No device is subscribed.');
   });
 });

@@ -138,6 +138,21 @@ export async function disablePush(): Promise<void> {
 }
 
 /**
+ * Let this browser's subscription go as its person signs out. Without
+ * this the device keeps receiving the previous person's digest — their
+ * count and newest title — until someone else signs in and the sync moves
+ * it. Never throws: signing out must not depend on a push service.
+ */
+export async function releasePushSubscription(): Promise<void> {
+  try {
+    await disablePush();
+  } catch {
+    // The browser half goes first in disablePush, so nothing can arrive;
+    // a server row left behind is deleted at its first 410.
+  }
+}
+
+/**
  * Re-send this browser's subscription, if it has one, so the server's copy
  * follows a browser-side refresh of it and follows the device to whoever
  * is signed in. Silent: it is upkeep, and the settings screen is where a

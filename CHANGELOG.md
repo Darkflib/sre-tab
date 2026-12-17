@@ -18,6 +18,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that has not opted in. A subscription's endpoint must be https on one of
   the four push services browsers use, checked when it is stored and again
   before every send, so a subscription cannot aim the server elsewhere.
+  Signing out lets the device's subscription go, and the endpoint is never
+  logged: httpx's request log is held at WARNING and the access log drops
+  query strings, which also keeps OAuth codes out of it.
   `http-ece` and `py-vapid` are new dependencies, adding only
   `cryptography`; one Alembic revision adds `push_subscriptions` and
   `user_push_state`. See [deploy/README.md](deploy/README.md#web-push).
