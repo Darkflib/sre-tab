@@ -5,6 +5,7 @@ import { ApiError } from '../api/client';
 import { addBookmark, removeBookmark, setReadState } from '../api/endpoints';
 import type { FeedItem, Layout } from '../api/types';
 import { FilterBar } from '../components/FilterBar';
+import { RefreshIcon } from '../components/icons';
 import { ItemCard } from '../components/ItemCard';
 import { EmptyState, ErrorState, LoadingState, Spinner } from '../components/States';
 import { useCatalogue } from '../catalogue/useCatalogue';
@@ -175,6 +176,18 @@ export function FeedPage() {
     <div className="feed cursor-root" ref={cursorRoot} tabIndex={-1}>
       <div className="page-head">
         <h1 className="visually-hidden">Feed</h1>
+        {/* The `r` shortcut's twin. An installed app has neither a browser
+            reload button nor pull-to-refresh, so without this a phone has
+            no way to ask for new items short of relaunching. */}
+        <button
+          type="button"
+          className="button button--quiet feed__refresh"
+          onClick={feed.reload}
+          disabled={feed.status === 'loading'}
+        >
+          <RefreshIcon />
+          Refresh
+        </button>
         <ShortcutHelpButton onOpen={keyboard.openHelp} />
       </div>
 
