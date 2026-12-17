@@ -18,6 +18,7 @@ again next time rather than silently skipped.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -55,10 +56,12 @@ def configured_vapid(settings: Settings) -> Vapid | None:
     if not settings.push_enabled:
         return None
     try:
-        return vapid_keys.load(settings.vapid_private_key.get_secret_value())
+        vapid = vapid_keys.load(settings.vapid_private_key.get_secret_value())
+        vapid_keys.check_subject(vapid, settings.vapid_claim_subject)
     except vapid_keys.VapidKeyError as exc:
         log.error("push_disabled", reason=str(exc))
         return None
+    return vapid
 
 
 def digest_message(count: int, newest_title: str | None) -> dict[str, Any]:
@@ -82,10 +85,18 @@ def deliver(
     *,
     subject: str,
 ) -> dict[int, Outcome]:
-    return {
-        sub_id: send(client, vapid, target, message, subject=subject)
-        for sub_id, target in targets.items()
-    }
+    outcomes: dict[int, Outcome] = {}
+    for sub_id, target in targets.items():
+        try:
+            outcomes[sub_id] = send(client, vapid, target, message, subject=subject)
+        except ValueError:
+            raise  # an oversized payload is this server's bug, not this device's
+        except Exception as exc:
+            # One bad row must not cost the person every other device, or
+            # stop the outcomes being recorded.
+            log.warning("push_send_crashed", subscription_id=sub_id, error_class=type(exc).__name__)
+            outcomes[sub_id] = Outcome.FAILED
+    return outcomes
 
 
 @dataclass(frozen=True)
@@ -125,12 +136,24 @@ class DigestService:
                 ).all()
             )
 
-    def run(self, *, now: datetime) -> DigestReport:
+    def run(
+        self,
+        *,
+        now: datetime,
+        read_gate: AbstractContextManager[object] | None = None,
+    ) -> DigestReport:
+        """Send every due digest.
+
+        ``read_gate`` is held around each person's read and released before
+        their sends, so a caller can keep reads out of a half-finished
+        refresh without making that refresh wait on push services.
+        """
+        gate = read_gate if read_gate is not None else nullcontext()
         notified = failed = 0
         with self._client_factory() as client:
             for user_id in self.due_users(now=now):
                 try:
-                    sent = self._digest_one(client, user_id, now=now)
+                    sent = self._digest_one(client, user_id, now=now, gate=gate)
                 except Exception as exc:
                     # One person's failure must not stop everyone after them.
                     log.exception(
@@ -144,8 +167,15 @@ class DigestService:
             log.info("push_digest_run", notified=notified, failed=failed)
         return DigestReport(notified=notified, failed=failed)
 
-    def _digest_one(self, client: httpx.Client, user_id: int, *, now: datetime) -> bool:
-        with self._sessions() as db:
+    def _digest_one(
+        self,
+        client: httpx.Client,
+        user_id: int,
+        *,
+        now: datetime,
+        gate: AbstractContextManager[object],
+    ) -> bool:
+        with gate, self._sessions() as db:
             user = db.get(User, user_id)
             state = db.get(UserPushState, user_id)
             if user is None or state is None:

@@ -78,8 +78,10 @@ class SchedulerService:
         # Held for a whole refresh pass. Every source in a pass is stamped
         # with the same fetched_at but committed on its own, so a digest
         # reading mid-pass would move its watermark to that stamp and the
-        # sources committed after it would never count. In-process only:
-        # the deployment is single-instance.
+        # sources committed after it would never count. The digest holds it
+        # only while it reads, never while it sends, so a slow push service
+        # cannot stall refreshes. In-process only: the deployment is
+        # single-instance.
         self._ingest_gate = threading.Lock()
         self._last_tick_at: datetime | None = None
         self._last_prune_at: datetime | None = None
@@ -204,10 +206,14 @@ class SchedulerService:
         if self.digest is None:
             return 0
         try:
-            # Waits out a refresh pass in progress; see _ingest_gate.
-            with self._ingest_gate, self._lock.acquire(PUSH_DIGEST_LOCK_NAME) as acquired:
+            with self._lock.acquire(PUSH_DIGEST_LOCK_NAME) as acquired:
                 if acquired:
-                    return self.digest.run(now=now or datetime.now(UTC)).notified
+                    # Each read waits out a refresh pass in progress; see
+                    # _ingest_gate.
+                    report = self.digest.run(
+                        now=now or datetime.now(UTC), read_gate=self._ingest_gate
+                    )
+                    return report.notified
         except Exception as exc:
             # Deliberately broad: the digest job must survive anything.
             log.exception("scheduler_push_digest_failed", error_class=type(exc).__name__)

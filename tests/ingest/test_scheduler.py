@@ -419,7 +419,11 @@ def test_the_push_digest_is_scheduled_only_with_a_usable_key(
 
     value = vapid.generate_private_key() if key == "set" else key
     settings = ingest_settings.model_copy(
-        update={"source_refresh_enabled": True, "vapid_private_key": SecretStr(value)}
+        update={
+            "source_refresh_enabled": True,
+            "vapid_private_key": SecretStr(value),
+            "vapid_subject": "mailto:ops@example.org",
+        }
     )
     scheduler = SchedulerService(
         settings, engine, session_factory, ingest=ingest_service, lock=SingleProcessLock()
@@ -439,7 +443,7 @@ def test_the_push_digest_job_survives_a_failure(
     ingest_service: IngestService,
 ) -> None:
     class Exploding:
-        def run(self, *, now: object) -> object:
+        def run(self, *, now: object, read_gate: object) -> object:
             raise RuntimeError("boom")
 
     scheduler = SchedulerService(
@@ -473,8 +477,9 @@ def test_the_push_digest_waits_for_a_refresh_pass_to_finish(
             order.append("refresh committed")
 
     class RecordingDigest:
-        def run(self, *, now: datetime) -> object:
-            order.append("digest read")
+        def run(self, *, now: datetime, read_gate: AbstractContextManager[object]) -> object:
+            with read_gate:
+                order.append("digest read")
             return type("Report", (), {"notified": 0})()
 
     scheduler = SchedulerService(

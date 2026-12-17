@@ -61,6 +61,11 @@ _TIMEOUT = httpx.Timeout(10.0)
 
 def is_push_endpoint(endpoint: str) -> bool:
     """True when ``endpoint`` is https on a known push service."""
+    # urlsplit silently drops tabs and newlines, so a URL it approves can
+    # still be one httpx refuses at send time. Nothing a browser issues
+    # contains whitespace or control characters.
+    if any(ord(char) <= 0x20 or ord(char) == 0x7F for char in endpoint):
+        return False
     try:
         parts = urlsplit(endpoint)
         port = parts.port

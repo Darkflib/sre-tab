@@ -9,6 +9,7 @@ from __future__ import annotations
 import secrets
 from functools import lru_cache
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -88,8 +89,8 @@ class Settings(BaseSettings):
     # refusal, so each device has to turn notifications on again.
     vapid_private_key: SecretStr = SecretStr("")
     # The VAPID `sub` claim: how a push service reaches the operator about
-    # abuse. A `mailto:` or `https:` URL; empty means APP_BASE_URL, which
-    # is valid whenever that is https.
+    # abuse. A `mailto:` address or a bare `https://host`; empty means the
+    # https host of APP_BASE_URL, with any port or path dropped.
     vapid_subject: str = ""
     # The least time between two digest notifications to one person. A
     # digest says how many new items match their feed; it never sends one
@@ -113,7 +114,19 @@ class Settings(BaseSettings):
 
     @property
     def vapid_claim_subject(self) -> str:
-        return self.vapid_subject or self.app_base_url
+        """VAPID_SUBJECT, else ``https://<host>`` from APP_BASE_URL.
+
+        py-vapid takes only ``mailto:`` or a bare https origin with no port,
+        path, or trailing slash, so APP_BASE_URL is reduced to its host.
+        Empty when it is not https: there is then no usable default, and
+        push stays off until VAPID_SUBJECT is set.
+        """
+        if self.vapid_subject:
+            return self.vapid_subject.strip()
+        base = urlsplit(self.app_base_url)
+        if base.scheme != "https" or not base.hostname:
+            return ""
+        return f"https://{base.hostname}"
 
 
 @lru_cache

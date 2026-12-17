@@ -61,6 +61,11 @@ def test_the_push_services_browsers_use_are_accepted(endpoint: str) -> None:
         "https://fcm.googleapis.com:notaport/x",
         "",
         "not a url",
+        # urlsplit drops these silently, then httpx refuses the URL at send
+        # time: approving one would store a row that can never be sent to.
+        "https://fcm.googleapis.com/\n/fcm/send/x",
+        "https://fcm.googleapis.com/fcm/send/\tx",
+        "https://fcm.googleapis.com/fcm/send/a b",
     ],
 )
 def test_anything_else_is_refused(endpoint: str) -> None:
@@ -257,3 +262,58 @@ def test_an_oversized_payload_is_a_programming_error(make_browser: Callable[...,
 def test_a_key_that_is_not_p256_is_refused() -> None:
     with pytest.raises(vapid.VapidKeyError):
         vapid.load("not-a-key")
+
+
+# --- the VAPID subject --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("base_url", "subject", "expected"),
+    [
+        ("https://news.example.org", "", "https://news.example.org"),
+        # py-vapid refuses each of these as given; the host alone is fine.
+        ("https://news.example.org/", "", "https://news.example.org"),
+        ("https://news.example.org:8443/app", "", "https://news.example.org"),
+        # No https host to fall back on.
+        ("http://localhost:8000", "", ""),
+        # An explicit subject always wins.
+        ("http://localhost:8000", "mailto:ops@example.org", "mailto:ops@example.org"),
+    ],
+)
+def test_the_subject_falls_back_to_the_base_url_host(
+    base_url: str, subject: str, expected: str
+) -> None:
+    from app.settings import Settings
+
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None, app_base_url=base_url, vapid_subject=subject
+    )
+    assert settings.vapid_claim_subject == expected
+
+
+@pytest.mark.parametrize(
+    ("base_url", "subject", "usable"),
+    [
+        ("https://news.example.org/", "", True),
+        ("http://localhost:8000", "", False),
+        ("http://localhost:8000", "https://news.example.org/path", False),
+        ("http://localhost:8000", "ops@example.org", False),
+        ("http://localhost:8000", "mailto:ops@example.org", True),
+    ],
+)
+def test_push_is_off_when_no_usable_subject_can_be_signed(
+    base_url: str, subject: str, usable: bool
+) -> None:
+    """Otherwise push reports available and every send fails at signing."""
+    from pydantic import SecretStr
+
+    from app.push.digest import configured_vapid
+    from app.settings import Settings
+
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        app_base_url=base_url,
+        vapid_subject=subject,
+        vapid_private_key=SecretStr(VAPID_PRIVATE_KEY),
+    )
+    assert (configured_vapid(settings) is not None) is usable

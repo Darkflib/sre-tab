@@ -58,6 +58,25 @@ def load(private_key: str) -> Vapid:
     return vapid
 
 
+@lru_cache(maxsize=8)
+def check_subject(vapid: Vapid, subject: str) -> None:
+    """Raise :class:`VapidKeyError` unless py-vapid will sign with ``subject``.
+
+    Signs once with it, so the rule checked is py-vapid's own rather than a
+    copy of it. Cached, so a bad subject is reported once, not per request.
+    """
+    if not subject:
+        raise VapidKeyError(
+            "VAPID_SUBJECT is empty and APP_BASE_URL is not https; set VAPID_SUBJECT"
+        )
+    try:
+        authorization(vapid, endpoint="https://fcm.googleapis.com/", subject=subject)
+    except Exception as exc:  # py-vapid raises VapidException, and others
+        raise VapidKeyError(
+            "VAPID_SUBJECT must be a mailto: address or a bare https://host"
+        ) from exc
+
+
 def public_key(vapid: Vapid) -> str:
     """The ``applicationServerKey``: the uncompressed point, base64url."""
     raw = vapid.public_key.public_bytes(

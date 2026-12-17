@@ -230,3 +230,61 @@ def test_the_message_reads_naturally() -> None:
     long_body = str(digest_message(2, "x" * 500)["body"])
     assert len(long_body) < 160
     assert long_body.endswith("…")
+
+
+@respx.mock
+def test_one_device_crashing_does_not_cost_the_others(
+    digest: DigestService,
+    browser: Browser,
+    add_item: AddItem,
+    db_session: Session,
+    test_user: User,
+    make_browser: Callable[..., Browser],
+) -> None:
+    """An exception that is not an httpx.HTTPError (InvalidURL is one) must
+    fail that device alone, not the person's whole digest."""
+    broken = make_browser()
+    push.subscribe(
+        db_session,
+        test_user,
+        endpoint=broken.endpoint,
+        p256dh=broken.p256dh,
+        auth=broken.auth,
+        now=BASE_TIME,
+    )
+    db_session.commit()
+    add_item("Anything", fetched_at=BASE_TIME + timedelta(minutes=1))
+    good = respx.post(browser.endpoint).mock(return_value=httpx.Response(201))
+    respx.post(broken.endpoint).mock(side_effect=httpx.InvalidURL("bad"))
+
+    report = digest.run(now=BASE_TIME + timedelta(minutes=5))
+
+    assert (report.notified, report.failed) == (1, 0)
+    assert good.called
+    assert _state(db_session, test_user).last_sent_at is not None
+
+
+@respx.mock
+def test_the_read_gate_is_released_before_anything_is_sent(
+    digest: DigestService, browser: Browser, add_item: AddItem
+) -> None:
+    """The gate keeps reads out of a half-finished refresh. Held across the
+    sends, a slow push service would stall every refresh behind it."""
+    events: list[str] = []
+
+    class Gate:
+        def __enter__(self) -> None:
+            events.append("gate taken")
+
+        def __exit__(self, *exc: object) -> None:
+            events.append("gate released")
+
+    def accept(request: httpx.Request) -> httpx.Response:
+        events.append("sent")
+        return httpx.Response(201)
+
+    add_item("Anything", fetched_at=BASE_TIME + timedelta(minutes=1))
+    respx.post(browser.endpoint).mock(side_effect=accept)
+
+    assert digest.run(now=BASE_TIME + timedelta(minutes=5), read_gate=Gate()).notified == 1
+    assert events == ["gate taken", "gate released", "sent"]

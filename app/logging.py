@@ -134,6 +134,31 @@ def configure_logging(settings: Settings) -> None:
         cache_logger_on_first_use=True,
     )
     logging.basicConfig(level=level, format="%(message)s")
+    # httpx logs every request at INFO with its full URL. For push delivery
+    # that URL is the subscription endpoint, a capability: whoever holds it
+    # can address that browser. Its warnings still come through.
+    logging.getLogger("httpx").setLevel(max(level, logging.WARNING))
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, DropAccessLogQuery) for f in access.filters):
+        access.addFilter(DropAccessLogQuery())
+
+
+class DropAccessLogQuery(logging.Filter):
+    """Strip the query string from uvicorn's access-log line.
+
+    uvicorn logs the request target whole, and a query string can carry an
+    OAuth ``code`` or a push endpoint. The structlog redactor never sees
+    these records, so this is where they are cut. The path is kept: it is
+    what the access log is for.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # uvicorn's args: (client_addr, method, full_path, http_version, status)
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            path, _, _ = args[2].partition("?")
+            record.args = (*args[:2], path, *args[3:])
+        return True
 
 
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
