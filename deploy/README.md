@@ -1296,6 +1296,58 @@ If that traffic needs to leave by a specific source address, the nftables
 SNAT approach in `orbit-data/deploy/README.md` applies unchanged — substitute
 this subnet and add the fragment to the host firewall.
 
+With [Web Push](#web-push) on, there is a third: the digest job POSTs to the
+push service each subscribed browser named — `fcm.googleapis.com`,
+`*.push.services.mozilla.com`, `*.push.apple.com`, or `*.notify.windows.com`,
+and nowhere else, because the application refuses any other endpoint.
+
+<a id="web-push"></a>
+## Web Push (optional)
+
+Off until a VAPID key is configured, and nothing about the stack changes until
+it is. With one, a person can turn notifications on per device under
+Settings, and gets at most one every `PUSH_DIGEST_INTERVAL_MINUTES` (default
+240) saying how many unread items in their own feed are new. Never one per
+item.
+
+The key is the one new secret, and it is deliberately **not** in
+`sre-tab.container`: a `Secret=` naming a podman secret that does not exist
+stops the unit from starting, so adding it there would take down every
+deployment that has not opted in. It arrives as a drop-in instead, the same
+mechanism as [the published port](#the-published-port):
+
+```sh
+sre-tab generate-vapid-key | podman secret create sre-tab-vapid-private-key -
+```
+
+```ini
+# /etc/containers/systemd/sre-tab.container.d/50-push.conf
+[Container]
+Secret=sre-tab-vapid-private-key,type=env,target=VAPID_PRIVATE_KEY
+```
+
+then `systemctl daemon-reload && systemctl restart sre-tab`. The command can
+run from the application image (`podman run --rm ghcr.io/darkflib/sre-tab:…
+sre-tab generate-vapid-key`) on a host with no Python. It
+prints the key alone on stdout, so the pipe stores the key and nothing else,
+and the derived public key on stderr.
+
+`VAPID_SUBJECT` (a `mailto:` or `https:` URL; `APP_BASE_URL` when empty) and
+`PUSH_DIGEST_INTERVAL_MINUTES` are not secret and go in `app.env` if they need
+changing.
+
+**Do not rotate the key casually.** Every subscription is bound to the public
+key it was made with. After a rotation the push services refuse the old
+subscriptions, and each device has to turn notifications off and on again.
+A refusal for a key mismatch is answered 403, which the application keeps
+rather than deletes: a 403 is also what a bad token from this server would
+get, and deleting on it would let one bad deploy unsubscribe everyone.
+
+Checking it works: Settings → Notifications → *Send a test* on a subscribed
+device. The journal logs `push_test_sent` with delivered, removed, and failed
+counts, and a refusal as `push_send_refused` with the push service's host and
+status. The endpoint itself is never logged, because it is a capability URL.
+
 ## Backups
 
 `sre-tab-backup.timer` runs daily at 03:22 UTC with up to 20 minutes of

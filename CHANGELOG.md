@@ -8,6 +8,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Notifications on a phone, as a digest.** Turn them on per device under
+  Settings → Notifications, and the installed app gets at most one every
+  four hours (`PUSH_DIGEST_INTERVAL_MINUTES`) saying how many unread items
+  in your own feed are new — mutes, languages, and source choices applied,
+  never one notification per item. Off until the operator sets
+  `VAPID_PRIVATE_KEY`, which `sre-tab generate-vapid-key` creates; the
+  deployment takes it as an opt-in drop-in, so nothing changes for a host
+  that has not opted in. A subscription's endpoint must be https on one of
+  the four push services browsers use, checked when it is stored and again
+  before every send, so a subscription cannot aim the server elsewhere.
+  `http-ece` and `py-vapid` are new dependencies, adding only
+  `cryptography`; one Alembic revision adds `push_subscriptions` and
+  `user_push_state`. See [deploy/README.md](deploy/README.md#web-push).
+
 - **Installable on a phone.** The frontend is now a PWA. It has a web app
   manifest, home-screen and maskable icons, and status-bar colours matched
   to the header in each theme. Its layout keeps clear of the notch and
