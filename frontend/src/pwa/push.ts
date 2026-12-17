@@ -111,7 +111,19 @@ export async function enablePush(publicKey: string): Promise<void> {
     subscription = null;
   }
   subscription ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await savePushSubscription(subscriptionBody(subscription));
+  try {
+    await savePushSubscription(subscriptionBody(subscription));
+  } catch (error) {
+    // The settings screen reads "on" from the browser's subscription, so one
+    // the server never stored would show as on while nothing can arrive.
+    // Let it go, so the screen says off and offers the button again.
+    try {
+      await subscription.unsubscribe();
+    } catch {
+      // The save's failure is the one worth reporting.
+    }
+    throw error;
+  }
 }
 
 export async function disablePush(): Promise<void> {
