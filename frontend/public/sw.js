@@ -143,3 +143,75 @@ self.addEventListener('fetch', (event) => {
   // Anything else (the manifest, icons) goes to the network untouched,
   // exactly as it would with no worker installed.
 });
+
+// --- Notifications --------------------------------------------------------
+//
+// The server sends a digest — "7 new items, newest: …" — never one per
+// item (app/push/digest.py). Subscribing with `userVisibleOnly: true` is a
+// promise to show something for every push, and a browser that sees the
+// promise broken may revoke permission, so a push with no usable payload
+// still shows a notification rather than nothing.
+
+const NOTIFY_FALLBACK = '/feed';
+
+// Only ever a path on this origin. A payload is encrypted to this browser
+// and signed by our server, but where a tap goes is still checked here: a
+// notification that could open an arbitrary URL is a phishing primitive
+// one leaked key away.
+function sameOriginPath(raw) {
+  if (typeof raw !== 'string' || raw === '') return NOTIFY_FALLBACK;
+  try {
+    const url = new URL(raw, self.location.origin);
+    return url.origin === self.location.origin ? url.pathname + url.search + url.hash : NOTIFY_FALLBACK;
+  } catch {
+    return NOTIFY_FALLBACK;
+  }
+}
+
+function text(value, fallback) {
+  return typeof value === 'string' && value !== '' ? value : fallback;
+}
+
+self.addEventListener('push', (event) => {
+  let message = {};
+  try {
+    message = (event.data && event.data.json()) || {};
+  } catch {
+    message = {};
+  }
+  event.waitUntil(
+    self.registration.showNotification(text(message.title, 'Dev News'), {
+      body: text(message.body, 'There is something new in your feed.'),
+      // One tag per kind: a newer digest replaces an unread older one
+      // rather than stacking beside it.
+      tag: text(message.tag, 'digest'),
+      icon: '/icons/icon-192.png',
+      data: { url: sameOriginPath(message.url) },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(sameOriginPath(event.notification.data && event.notification.data.url), self.location.origin)
+    .href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+      if (!open) {
+        await self.clients.openWindow(target);
+        return;
+      }
+      // Focus first: it has to happen inside the click's activation window.
+      const focused = await open.focus();
+      if (new URL(focused.url).href !== target) {
+        try {
+          await focused.navigate(target);
+        } catch {
+          // An uncontrolled page refuses navigate(); focusing it is enough.
+        }
+      }
+    })(),
+  );
+});

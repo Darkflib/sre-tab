@@ -13,6 +13,9 @@ import type {
   MeResponse,
   Preferences,
   PreferencesPatch,
+  PushStatus,
+  PushSubscriptionIn,
+  PushTestResult,
   ReadFilter,
   ReadState,
   SourcesResponse,
@@ -144,4 +147,27 @@ export function revokeApiToken(tokenId: number): Promise<void> {
       }),
     );
   });
+}
+
+/** Web Push: whether the server can send, and this person's subscriptions. */
+export function fetchPushStatus(signal?: AbortSignal): Promise<PushStatus> {
+  return guard(async () => unwrap(await api.GET('/api/v1/me/push', { signal })));
+}
+
+export function savePushSubscription(body: PushSubscriptionIn): Promise<void> {
+  return guard(async () => {
+    unwrapEmpty(await api.POST('/api/v1/me/push/subscriptions', { body }));
+  });
+}
+
+export function deletePushSubscription(endpoint: string): Promise<void> {
+  return guard(async () => {
+    unwrapEmpty(
+      await api.DELETE('/api/v1/me/push/subscriptions', { params: { query: { endpoint } } }),
+    );
+  });
+}
+
+export function sendTestPush(): Promise<PushTestResult> {
+  return guard(async () => unwrap(await api.POST('/api/v1/me/push/test')));
 }

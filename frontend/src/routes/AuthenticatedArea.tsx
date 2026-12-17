@@ -1,9 +1,11 @@
+import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 
 import { GITHUB_SIGN_IN_PATH } from '../api/endpoints';
 import { CatalogueProvider } from '../catalogue/CatalogueProvider';
 import { GitHubIcon } from '../components/icons';
 import { ErrorState, LoadingState } from '../components/States';
+import { syncPushSubscription } from '../pwa/push';
 import { useSession } from '../session/useSession';
 
 /**
@@ -13,6 +15,12 @@ import { useSession } from '../session/useSession';
 export function AuthenticatedArea() {
   const { status, preferences, error, reload } = useSession();
   const location = useLocation();
+
+  // Once per sign-in: keeps the server's copy of this browser's push
+  // subscription current, and moves it to whoever is now signed in.
+  useEffect(() => {
+    if (status === 'authenticated') void syncPushSubscription();
+  }, [status]);
 
   if (status === 'loading') {
     return (

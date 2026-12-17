@@ -30,3 +30,6 @@ export type ApiTokenCreate = Schemas['ApiTokenCreate'];
 /** The only response that ever carries a raw token; `value` is shown once. */
 export type ApiTokenCreated = Schemas['ApiTokenCreated'];
 export type ApiTokenScope = Schemas['ApiTokenScope'];
+export type PushStatus = Schemas['PushStatus'];
+export type PushSubscriptionIn = Schemas['PushSubscriptionIn'];
+export type PushTestResult = Schemas['PushTestResult'];

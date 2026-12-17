@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import type { Layout, PreferencesPatch, Theme } from '../api/types';
 import { ApiTokensSection } from './ApiTokensSection';
 import { LanguagesSection } from './LanguagesSection';
+import { NotificationsSection } from './NotificationsSection';
 import { MutedTermsSection } from './MutedTermsSection';
 import { ErrorState, LoadingState, Spinner } from '../components/States';
 import { useCatalogue } from '../catalogue/useCatalogue';
@@ -208,6 +209,8 @@ export function SettingsPage() {
       <MutedTermsSection preferences={preferences} topics={catalogue.topics} onSave={save} />
 
       <LanguagesSection preferences={preferences} onSave={save} />
+
+      <NotificationsSection />
 
       <ApiTokensSection />
 
