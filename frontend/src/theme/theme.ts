@@ -21,11 +21,23 @@ export function resolveTheme(choice: Theme): ResolvedTheme {
   return choice;
 }
 
+/**
+ * The header's `--surface` in each palette, which an installed app's status
+ * bar should match. index.html's two `theme-color` metas choose by OS
+ * preference, which is right until a reader picks a theme that disagrees
+ * with the OS; `applyTheme` then points both at the chosen one.
+ * `src/pwa/manifest.test.ts` holds these to tokens.css.
+ */
+export const THEME_COLOR: Record<ResolvedTheme, string> = { light: '#ffffff', dark: '#161a21' };
+
 export function applyTheme(resolved: ResolvedTheme): void {
   const root = document.documentElement;
   root.setAttribute('data-theme', resolved);
   // Drives the UA's own form controls, scrollbars, and canvas colour.
   root.style.colorScheme = resolved;
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.setAttribute('content', THEME_COLOR[resolved]);
+  }
 }
 
 export function rememberChoice(choice: Theme): void {

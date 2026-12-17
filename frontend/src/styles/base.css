@@ -173,14 +173,15 @@ legend {
   text-decoration: none;
 }
 
-.button:hover:not(:disabled) {
+.button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-hover);
 }
 
 /* 0.6, not 0.55: the lower value put the label at 4.00:1 in light. WCAG
    exempts disabled controls, but "exempt" is not a reason to be unreadable
    and the extra 0.05 costs nothing visually. Now 4.69:1 / 5.96:1. */
-.button:disabled {
+.button:disabled,
+.button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }

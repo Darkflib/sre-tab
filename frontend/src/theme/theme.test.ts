@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyTheme,
+  THEME_COLOR,
   prefersDark,
   readRememberedChoice,
   rememberChoice,
@@ -51,14 +52,20 @@ function installWindow(options: {
 function installDocument() {
   const attributes = new Map<string, string>();
   const style: Record<string, string> = {};
+  // The two theme-color metas from index.html, one per OS scheme.
+  const themeColors = [new Map<string, string>(), new Map<string, string>()];
   vi.stubGlobal('document', {
     documentElement: {
       setAttribute: (name: string, value: string) => attributes.set(name, value),
       getAttribute: (name: string) => attributes.get(name) ?? null,
       style,
     },
+    querySelectorAll: (selector: string) =>
+      selector === 'meta[name="theme-color"]'
+        ? themeColors.map((meta) => ({ setAttribute: (name: string, value: string) => meta.set(name, value) }))
+        : [],
   });
-  return { attributes, style };
+  return { attributes, style, themeColors };
 }
 
 function memoryStorage(initial: Record<string, string> = {}): StorageStub {
@@ -178,6 +185,17 @@ describe('applyTheme', () => {
     applyTheme('light');
     expect(attributes.get('data-theme')).toBe('light');
     expect(style.colorScheme).toBe('light');
+  });
+
+  it('points every theme-color at the chosen theme, whatever the OS prefers', () => {
+    installWindow({});
+    const { themeColors } = installDocument();
+
+    applyTheme('dark');
+    expect(themeColors.map((meta) => meta.get('content'))).toEqual([THEME_COLOR.dark, THEME_COLOR.dark]);
+
+    applyTheme('light');
+    expect(themeColors.map((meta) => meta.get('content'))).toEqual([THEME_COLOR.light, THEME_COLOR.light]);
   });
 });
 

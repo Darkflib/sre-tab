@@ -12,12 +12,16 @@
   z-index: 20;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+  /* index.html sets viewport-fit=cover so an installed app fills the
+     screen; these insets keep the bar clear of the notch, the status bar,
+     and the rounded corners in landscape. Zero in an ordinary tab. */
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 .shell__bar {
   max-width: var(--shell-max);
   margin: 0 auto;
-  padding: 0.6rem 1rem;
+  padding: 0.6rem max(1rem, env(safe-area-inset-right, 0px)) 0.6rem max(1rem, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -81,7 +85,7 @@
   width: 100%;
   max-width: var(--shell-max);
   margin: 0 auto;
-  padding: 1.25rem 1rem 3rem;
+  padding: 1.25rem max(1rem, env(safe-area-inset-right, 0px)) 3rem max(1rem, env(safe-area-inset-left, 0px));
 }
 
 /* Skip-link target: focused programmatically, so it gets no ring and, since
@@ -113,7 +117,8 @@
   gap: 1.25rem;
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: 0.4rem 1rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.4rem max(1rem, env(safe-area-inset-right, 0px)) calc(0.4rem + env(safe-area-inset-bottom, 0px))
+    max(1rem, env(safe-area-inset-left, 0px));
   color: var(--text-muted);
   font-size: 0.8rem;
 }
@@ -318,7 +323,8 @@ html {
   padding: 0.85rem 1rem;
   margin-bottom: 1.25rem;
   position: sticky;
-  top: 3.4rem;
+  /* The header's height, which the top safe-area inset adds to. */
+  top: calc(3.4rem + env(safe-area-inset-top, 0px));
   z-index: 10;
   box-shadow: var(--shadow);
 }
@@ -832,8 +838,24 @@ html {
 
 /* Pushed right on its own, so the row still sits correctly on the feed,
    where the only other item is a visually-hidden heading taking no space. */
-.shortcuts__open {
+.shortcuts__open,
+.feed__refresh {
   margin-left: auto;
+}
+
+/* The help button and the refresh button share the row; only the first of
+   them that is displayed takes the auto margin. */
+.feed__refresh + .shortcuts__open {
+  margin-left: 0;
+}
+
+/* A touch-only device has no keyboard to take shortcuts from, so the
+   button that explains them is noise there. A tablet with a keyboard
+   attached reports a fine pointer and keeps it. */
+@media (hover: none) and (pointer: coarse) {
+  .shortcuts__open {
+    display: none;
+  }
 }
 
 .shortcuts {

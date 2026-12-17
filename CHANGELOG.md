@@ -8,6 +8,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Installable on a phone.** The frontend is now a PWA. It has a web app
+  manifest, home-screen and maskable icons, and status-bar colours matched
+  to the header in each theme. Its layout keeps clear of the notch and
+  rounded corners once installed. A service worker lets the app open
+  offline from its last-seen shell. It never caches or answers for
+  `/api/`, and it goes to the network first for every page load, so the
+  deliberate `no-store` on `index.html` still holds. The feed gains a
+  visible Refresh button, because an installed app has no reload button
+  and no pull-to-refresh, and the keyboard-shortcuts button is hidden on
+  touch-only devices. CI asks Chromium about the manifest, icons, and
+  worker against the production build. `playwright` is a new, exact-pinned
+  dev dependency for that check; it does not ship in the image. See
+  [frontend/README.md](frontend/README.md#installable-app).
+
 - **`sre-tab export-public`: a static snapshot of chosen sources for a
   public page.** Writes `<name>.json` with the latest items of each source
   named in `--sources`, and with `--kev-json` also `kev.json` in the format

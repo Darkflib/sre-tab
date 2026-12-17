@@ -2,10 +2,22 @@
 <html lang="en-GB">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Developer News Dashboard</title>
+    <!--
+      Installable-app metadata. The two theme-color values are the header's
+      --surface in each palette (tokens.css); src/pwa/manifest.test.ts holds
+      them, and the manifest's, to the tokens.
+    -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#161a21" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Dev News" />
     <!--
       Blocking, same-origin, non-inline: resolves the stored theme before
       first paint so the wrong theme never flashes. It must stay external —

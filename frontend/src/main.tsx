@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 
 import { App } from './App';
+import { registerServiceWorker } from './pwa/register';
 import { SessionProvider } from './session/SessionProvider';
 import './styles/index.css';
 
@@ -18,3 +19,5 @@ createRoot(container).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+registerServiceWorker();
