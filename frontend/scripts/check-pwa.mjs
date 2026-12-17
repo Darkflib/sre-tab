@@ -81,11 +81,19 @@ try {
   const cdp = await context.newCDPSession(page);
 
   await page.goto(`${BASE}/feed`, { waitUntil: 'load' });
-  const scriptURL = await page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.ready;
-    return registration.active?.scriptURL ?? null;
-  });
+  // `ready` never settles if install fails (precache refuses a broken
+  // build), and page.evaluate has no deadline of its own, so give it one.
+  // Without a worker nothing after this means anything: stop here.
+  const scriptURL = await page.evaluate(
+    (ms) =>
+      Promise.race([
+        navigator.serviceWorker.ready.then((registration) => registration.active?.scriptURL ?? null),
+        new Promise((settle) => setTimeout(() => settle(null), ms)),
+      ]),
+    15000,
+  );
   check(/\/sw\.js\?v=[^&]+$/.test(scriptURL ?? ''), `service worker active at a versioned URL (${scriptURL})`);
+  if (!scriptURL) throw new Error('no service worker became active within 15s; later checks would be meaningless');
 
   // Page.getInstallabilityErrors is deliberately not used: in current
   // Chromium it returns [] for a page with no manifest at all, so it cannot

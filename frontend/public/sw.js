@@ -94,17 +94,28 @@ self.addEventListener('activate', (event) => {
 // `key` is where the response is filed: every client-side route returns
 // the same document, so all navigations share the one SHELL entry. An
 // error page is never kept in place of a good copy.
+// Keeping a copy is best effort. A full or evicted store must never cost
+// the reader a response the network has already given us.
+async function keep(cache, key, response) {
+  try {
+    await cache.put(key, response);
+  } catch {
+    // Nothing to do: the next good response tries again.
+  }
+}
+
 async function networkFirst(request, key) {
   const cache = await caches.open(CACHE);
+  let response;
   try {
-    const response = await fetch(request);
-    if (cacheable(response) && (key !== SHELL || isHtml(response))) await cache.put(key, response.clone());
-    return response;
+    response = await fetch(request);
   } catch (error) {
     const fallback = await cache.match(key);
     if (fallback) return fallback;
     throw error;
   }
+  if (cacheable(response) && (key !== SHELL || isHtml(response))) await keep(cache, key, response.clone());
+  return response;
 }
 
 async function asset(request) {
@@ -112,7 +123,7 @@ async function asset(request) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const response = await fetch(request);
-  if (cacheable(response)) await cache.put(request, response.clone());
+  if (cacheable(response)) await keep(cache, request, response.clone());
   return response;
 }
 

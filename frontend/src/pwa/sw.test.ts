@@ -49,6 +49,8 @@ interface Worker {
   stores: Map<string, Map<string, FakeResponse>>;
   fetched: string[];
   setNetwork: (responder: Responder) => void;
+  /** Makes every cache write reject, as a full or evicted store does. */
+  failWrites: () => void;
   skipWaitingCalled: () => boolean;
 }
 
@@ -65,6 +67,7 @@ function boot(build = '1.1.0+abc1234'): Worker {
     throw new TypeError('offline');
   };
   let skipped = false;
+  let writesFail = false;
 
   const open = (name: string) => {
     let store = stores.get(name);
@@ -76,6 +79,7 @@ function boot(build = '1.1.0+abc1234'): Worker {
     return {
       match: (request: unknown) => Promise.resolve(s.get(keyOf(request))),
       put: (request: unknown, value: FakeResponse) => {
+        if (writesFail) return Promise.reject(new Error('QuotaExceededError'));
         s.set(keyOf(request), value);
         return Promise.resolve();
       },
@@ -132,6 +136,9 @@ function boot(build = '1.1.0+abc1234'): Worker {
     fetched,
     setNetwork: (next) => {
       responder = next;
+    },
+    failWrites: () => {
+      writesFail = true;
     },
     skipWaitingCalled: () => skipped,
   };
@@ -224,6 +231,16 @@ describe('sw.js', () => {
     });
     const served = await dispatch(worker, '/settings', { mode: 'navigate' });
     expect(served?.body).toBe(SHELL_HTML);
+  });
+
+  it('still serves a good network response when the cache cannot be written', async () => {
+    worker.setNetwork(() => response(SHELL_HTML));
+    await dispatch(worker, '/feed', { mode: 'navigate' });
+    worker.setNetwork(() => response('<!doctype html>new'));
+    worker.failWrites();
+    expect((await dispatch(worker, '/feed', { mode: 'navigate' }))?.body).toBe('<!doctype html>new');
+    worker.setNetwork(() => response('js', { contentType: 'text/javascript' }));
+    expect((await dispatch(worker, '/assets/index-ZZZ.js'))?.body).toBe('js');
   });
 
   it('serves a seen asset from the cache without asking the network', async () => {

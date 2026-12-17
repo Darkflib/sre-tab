@@ -323,7 +323,8 @@ html {
   padding: 0.85rem 1rem;
   margin-bottom: 1.25rem;
   position: sticky;
-  top: 3.4rem;
+  /* The header's height, which the top safe-area inset adds to. */
+  top: calc(3.4rem + env(safe-area-inset-top, 0px));
   z-index: 10;
   box-shadow: var(--shadow);
 }

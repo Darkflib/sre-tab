@@ -179,11 +179,15 @@ export function FeedPage() {
         {/* The `r` shortcut's twin. An installed app has neither a browser
             reload button nor pull-to-refresh, so without this a phone has
             no way to ask for new items short of relaunching. */}
+        {/* aria-disabled, not disabled: a disabled button drops the focus
+            of the keyboard user who just pressed it. */}
         <button
           type="button"
           className="button button--quiet feed__refresh"
-          onClick={feed.reload}
-          disabled={feed.status === 'loading'}
+          aria-disabled={feed.status === 'loading'}
+          onClick={() => {
+            if (feed.status !== 'loading') feed.reload();
+          }}
         >
           <RefreshIcon />
           Refresh

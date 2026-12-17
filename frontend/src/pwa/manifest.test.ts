@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { THEME_COLOR } from '../theme/theme';
+
 /**
  * The installability metadata is hand-written JSON and HTML that no
  * compiler reads, so these hold it to the things a browser checks. They are
@@ -107,6 +109,10 @@ describe('index.html', () => {
     expect(indexHtml).toContain(
       `<meta name="theme-color" content="${surface(":root[data-theme='dark'] {")}" media="(prefers-color-scheme: dark)" />`,
     );
+  });
+
+  it('agrees with the colours applyTheme switches to', () => {
+    expect(THEME_COLOR).toEqual({ light: surface('\n:root {'), dark: surface(":root[data-theme='dark'] {") });
   });
 
   it('lets the installed app reach the screen edges, which the safe-area insets rely on', () => {
