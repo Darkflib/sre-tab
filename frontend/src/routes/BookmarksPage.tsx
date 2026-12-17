@@ -16,35 +16,40 @@ export function BookmarksPage() {
   const bookmarks = useBookmarks(Math.min(100, Math.max(1, preferences.max_visible_cards)));
   const [actionError, setActionError] = useState<ApiError | null>(null);
 
-  const { patchEntry, removeEntry } = bookmarks;
+  const { patchEntry, removeEntry, track, reload } = bookmarks;
 
   const onRemove = useCallback(
     (item: FeedItem) => {
       setActionError(null);
       removeEntry(item.id);
-      void removeBookmark(item.id).catch((cause: unknown) => {
-        setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
-        // The list is authoritative on the server; refetch rather than
-        // guess where the row belonged.
-        bookmarks.reload();
-      });
+      void track(
+        removeBookmark(item.id).catch((cause: unknown) => {
+          setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
+          // The list is authoritative on the server; refetch rather than
+          // guess where the row belonged. Called from inside the tracked
+          // write, so it waits for any other write still open.
+          reload();
+        }),
+      );
     },
-    [bookmarks, removeEntry],
+    [removeEntry, track, reload],
   );
 
   const onSetRead = useCallback(
     (itemId: number, read: boolean) => {
       setActionError(null);
       patchEntry(itemId, (entry) => ({ ...entry, item: { ...entry.item, read } }));
-      void setReadState(itemId, read).catch((cause: unknown) => {
-        patchEntry(itemId, (entry) => ({ ...entry, item: { ...entry.item, read: !read } }));
-        setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
-      });
+      void track(
+        setReadState(itemId, read).catch((cause: unknown) => {
+          patchEntry(itemId, (entry) => ({ ...entry, item: { ...entry.item, read: !read } }));
+          setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
+        }),
+      );
     },
-    [patchEntry],
+    [patchEntry, track],
   );
 
-  const { entries, reload } = bookmarks;
+  const { entries } = bookmarks;
   const ids = useMemo(() => entries.map((entry) => entry.item.id), [entries]);
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.item.id, entry])), [entries]);
 

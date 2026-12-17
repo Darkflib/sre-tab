@@ -19,7 +19,19 @@ export interface PagedResource<T> {
   hasMore: boolean;
   loadingMore: boolean;
   loadMore: () => void;
+  /**
+   * Refetch from the first page. If writes registered with `track` are
+   * still open, the refetch waits for them: a page fetched before a write
+   * commits would show the old value, and the write's success has nothing
+   * left to patch, so the stale value would stand until the next refresh.
+   */
   reload: () => void;
+  /**
+   * Register a write against these entries, so a `reload` asked for while
+   * it is open waits for it. Returns `work` unchanged. Include the write's
+   * revert-on-failure in `work`, so the revert lands before the refetch.
+   */
+  track: <R>(work: Promise<R>) => Promise<R>;
   /**
    * Apply a change to one entry against whatever it currently holds, not
    * against a snapshot captured when the handler was created — two quick
@@ -60,6 +72,15 @@ function freshState<T>(key: string, enabled: boolean): State<T> {
     loadingMore: false,
   };
 }
+
+/**
+ * How long a reload waits for open writes before going ahead regardless.
+ * The API client sets no timeout, so a write that never settles would
+ * otherwise disable refresh for the life of the page. Past this, the
+ * refetch can again show a value the write is about to change — the race
+ * this exists to close, but only for a request that is already hung.
+ */
+export const RELOAD_WRITE_WAIT_MS = 10_000;
 
 function asApiError(cause: unknown): ApiError {
   return cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.');
@@ -220,9 +241,54 @@ export function usePagedResource<T>({
       });
   }, [cacheKey, nextCursor, loadingMore]);
 
-  const reload = useCallback(() => {
+  /*
+   * Refs rather than state: `track` and `reload` are called from event
+   * handlers and promise callbacks, and both must see the count as it is
+   * now, not as of the last render.
+   */
+  const openWritesRef = useRef(0);
+  const reloadQueuedRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const startReload = useCallback(() => {
+    if (reloadQueuedRef.current !== null) clearTimeout(reloadQueuedRef.current);
+    reloadQueuedRef.current = null;
     setReloadToken((value) => value + 1);
   }, []);
+
+  // A queued reload's timer must not fire into an unmounted component.
+  useEffect(
+    () => () => {
+      if (reloadQueuedRef.current !== null) clearTimeout(reloadQueuedRef.current);
+      reloadQueuedRef.current = null;
+    },
+    [],
+  );
+
+  const reload = useCallback(() => {
+    if (openWritesRef.current === 0) {
+      startReload();
+      return;
+    }
+    // Already queued: a second press joins the first rather than
+    // restarting its deadline.
+    if (reloadQueuedRef.current !== null) return;
+    reloadQueuedRef.current = setTimeout(startReload, RELOAD_WRITE_WAIT_MS);
+  }, [startReload]);
+
+  const track = useCallback(
+    <R,>(work: Promise<R>): Promise<R> => {
+      openWritesRef.current += 1;
+      const done = () => {
+        openWritesRef.current -= 1;
+        if (openWritesRef.current === 0 && reloadQueuedRef.current !== null) startReload();
+      };
+      // Observes the outcome without handling it: the caller's own promise
+      // still rejects for whoever awaits it.
+      work.then(done, done);
+      return work;
+    },
+    [startReload],
+  );
 
   // Guarded the same way every other setState in this hook is: these run
   // from optimistic mutation handlers, so the async call they wrap can
@@ -268,6 +334,7 @@ export function usePagedResource<T>({
     loadingMore: state.loadingMore,
     loadMore,
     reload,
+    track,
     patchEntry,
     removeEntry,
   };

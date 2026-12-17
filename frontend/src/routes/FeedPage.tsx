@@ -52,21 +52,24 @@ export function FeedPage() {
   const shares = useMemo(() => computeShares(feed.entries), [feed.entries]);
   const dominant = findDominantSource(shares, feed.entries.length);
 
-  const { patchEntry } = feed;
+  const { patchEntry, track } = feed;
 
   // Optimistic, then reconciled: each mutation changes exactly one field
   // and reverses exactly that field on failure, so overlapping actions on
-  // the same card cannot undo one another.
+  // the same card cannot undo one another. Tracked, revert included, so a
+  // refresh asked for meanwhile waits for the server to hold the change.
   const applyRead = useCallback(
     (item: FeedItem, read: boolean) => {
       setActionError(null);
       patchEntry(item.id, (entry) => ({ ...entry, read }));
-      void setReadState(item.id, read).catch((cause: unknown) => {
-        patchEntry(item.id, (entry) => ({ ...entry, read: !read }));
-        setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
-      });
+      void track(
+        setReadState(item.id, read).catch((cause: unknown) => {
+          patchEntry(item.id, (entry) => ({ ...entry, read: !read }));
+          setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
+        }),
+      );
     },
-    [patchEntry],
+    [patchEntry, track],
   );
 
   const applyBookmark = useCallback(
@@ -74,12 +77,14 @@ export function FeedPage() {
       setActionError(null);
       patchEntry(item.id, (entry) => ({ ...entry, bookmarked }));
       const work = bookmarked ? addBookmark(item.id) : removeBookmark(item.id);
-      void work.catch((cause: unknown) => {
-        patchEntry(item.id, (entry) => ({ ...entry, bookmarked: !bookmarked }));
-        setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
-      });
+      void track(
+        work.catch((cause: unknown) => {
+          patchEntry(item.id, (entry) => ({ ...entry, bookmarked: !bookmarked }));
+          setActionError(cause instanceof ApiError ? cause : new ApiError(0, 'Unexpected error.'));
+        }),
+      );
     },
-    [patchEntry],
+    [patchEntry, track],
   );
 
   const onOpen = useCallback(
