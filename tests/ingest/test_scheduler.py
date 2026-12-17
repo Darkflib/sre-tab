@@ -451,3 +451,48 @@ def test_the_push_digest_job_survives_a_failure(
         digest=Exploding(),  # type: ignore[arg-type]
     )
     assert scheduler.push_digest() == 0
+
+
+def test_the_push_digest_waits_for_a_refresh_pass_to_finish(
+    ingest_settings: Settings, engine: Engine, session_factory: sessionmaker[Session]
+) -> None:
+    """Every source in a pass shares one fetched_at but commits on its own.
+    A digest reading between those commits would move the watermark to that
+    stamp, and the sources committed after it would never be counted."""
+    refreshing = threading.Event()
+    release = threading.Event()
+    order: list[str] = []
+
+    class SlowIngest:
+        def due_sources(self, *, now: datetime) -> list[object]:
+            return [type("Ref", (), {"id": 1, "slug": "one"})()]
+
+        def refresh_source(self, source: object, *, now: datetime) -> None:
+            refreshing.set()
+            assert release.wait(5)
+            order.append("refresh committed")
+
+    class RecordingDigest:
+        def run(self, *, now: datetime) -> object:
+            order.append("digest read")
+            return type("Report", (), {"notified": 0})()
+
+    scheduler = SchedulerService(
+        ingest_settings,
+        engine,
+        session_factory,
+        ingest=SlowIngest(),  # type: ignore[arg-type]
+        lock=SingleProcessLock(),
+        digest=RecordingDigest(),  # type: ignore[arg-type]
+    )
+    tick = threading.Thread(target=scheduler.tick)
+    tick.start()
+    assert refreshing.wait(5)
+    digest = threading.Thread(target=scheduler.push_digest)
+    digest.start()
+    digest.join(0.2)
+    assert order == []  # still waiting on the pass, not reading mid-way
+    release.set()
+    tick.join(5)
+    digest.join(5)
+    assert order == ["refresh committed", "digest read"]

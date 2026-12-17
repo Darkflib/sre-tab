@@ -75,6 +75,12 @@ class SchedulerService:
         self._lock = lock if lock is not None else build_leader_lock(engine)
         self._scheduler: BackgroundScheduler | None = None
         self._state_lock = threading.Lock()
+        # Held for a whole refresh pass. Every source in a pass is stamped
+        # with the same fetched_at but committed on its own, so a digest
+        # reading mid-pass would move its watermark to that stamp and the
+        # sources committed after it would never count. In-process only:
+        # the deployment is single-instance.
+        self._ingest_gate = threading.Lock()
         self._last_tick_at: datetime | None = None
         self._last_prune_at: datetime | None = None
         self._started = False
@@ -157,18 +163,19 @@ class SchedulerService:
         moment = now or datetime.now(UTC)
         refreshed = 0
         try:
-            for source in self.ingest.due_sources(now=moment):
-                with self._lock.acquire(source_lock_name(source.id)) as acquired:
-                    if not acquired:
-                        log.debug(
-                            "source_refresh_skipped",
-                            source_id=source.id,
-                            source_slug=source.slug,
-                            detail="another replica holds the lock",
-                        )
-                        continue
-                    self.ingest.refresh_source(source, now=moment)
-                    refreshed += 1
+            with self._ingest_gate:
+                for source in self.ingest.due_sources(now=moment):
+                    with self._lock.acquire(source_lock_name(source.id)) as acquired:
+                        if not acquired:
+                            log.debug(
+                                "source_refresh_skipped",
+                                source_id=source.id,
+                                source_slug=source.slug,
+                                detail="another replica holds the lock",
+                            )
+                            continue
+                        self.ingest.refresh_source(source, now=moment)
+                        refreshed += 1
         except Exception as exc:
             # Deliberately broad: the tick must survive anything.
             log.exception("scheduler_tick_failed", error_class=type(exc).__name__)
@@ -196,11 +203,11 @@ class SchedulerService:
         """Send due digests. Returns how many people were notified."""
         if self.digest is None:
             return 0
-        moment = now or datetime.now(UTC)
         try:
-            with self._lock.acquire(PUSH_DIGEST_LOCK_NAME) as acquired:
+            # Waits out a refresh pass in progress; see _ingest_gate.
+            with self._ingest_gate, self._lock.acquire(PUSH_DIGEST_LOCK_NAME) as acquired:
                 if acquired:
-                    return self.digest.run(now=moment).notified
+                    return self.digest.run(now=now or datetime.now(UTC)).notified
         except Exception as exc:
             # Deliberately broad: the digest job must survive anything.
             log.exception("scheduler_push_digest_failed", error_class=type(exc).__name__)
