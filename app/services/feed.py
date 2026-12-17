@@ -39,6 +39,7 @@ own mutes push past — not the corpus.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -76,6 +77,16 @@ from app.db.models import (
 )
 from app.services.pagination import as_utc, decode_cursor, encode_cursor
 from app.services.preferences import selected_source_slugs
+
+
+@dataclass(frozen=True)
+class NewItems:
+    """What :func:`newest_unread_since` found."""
+
+    count: int
+    #: The cursor the next count starts after; ``None`` when nothing new.
+    newest_fetched_at: datetime | None
+    newest_title: str | None
 
 
 def get_feed_page(
@@ -121,8 +132,7 @@ def get_feed_page(
 
 def _base_query(user: User) -> Select[tuple[FeedItem, datetime, datetime]]:
     return (
-        select(FeedItem, UserReadItem.read_at, Bookmark.created_at)
-        .join(FeedItem.source)
+        _visible_to(select(FeedItem, UserReadItem.read_at, Bookmark.created_at), user)
         # Outer, and on the join the source already rides rather than as a
         # second query: `source_status` is 1:1 and exists only once a
         # source has been polled, so an inner join would drop every item
@@ -131,6 +141,23 @@ def _base_query(user: User) -> Select[tuple[FeedItem, datetime, datetime]]:
         # to — one more column on a join already being made, not a
         # statement per page and certainly not one per card.
         .outerjoin(Source.status)
+        .options(
+            contains_eager(FeedItem.source).contains_eager(Source.status),
+            selectinload(FeedItem.topics),
+        )
+        .order_by(FeedItem.published_at.desc(), FeedItem.id.desc())
+    )
+
+
+def _visible_to[S: Select[Any]](statement: S, user: User) -> S:
+    """The joins and the one predicate every reading of the feed shares.
+
+    Separate from :func:`_base_query` so that something other than a page
+    — the push digest's count — narrows by exactly the rows a page would
+    show, through :func:`_apply_filters`, rather than a copy of them.
+    """
+    return (
+        statement.join(FeedItem.source)
         .outerjoin(
             UserReadItem,
             and_(
@@ -148,23 +175,52 @@ def _base_query(user: User) -> Select[tuple[FeedItem, datetime, datetime]]:
         # Items from a disabled source stay in the database (ingest never
         # deletes on failure) but leave the feed.
         .where(Source.enabled.is_(True))
-        .options(
-            contains_eager(FeedItem.source).contains_eager(Source.status),
-            selectinload(FeedItem.topics),
-        )
-        .order_by(FeedItem.published_at.desc(), FeedItem.id.desc())
     )
 
 
-def _apply_filters(
+def newest_unread_since(db: Session, user: User, *, since: datetime) -> NewItems:
+    """Unread items in ``user``'s own feed fetched after ``since``.
+
+    "Own feed" is the saved selection with no narrowing on top: what the
+    feed shows with no filter chips set, mutes and languages included,
+    so a digest never counts an item the reader has said they do not want
+    to see. Keyed on ``fetched_at`` rather than ``published_at``: a feed
+    can publish an item with a date in the past, and it is new to this
+    reader when it arrives, not when it claims to have been written.
+    """
+    narrowed = _apply_filters(
+        db,
+        _visible_to(select(FeedItem.id).select_from(FeedItem), user),
+        user,
+        None,
+        None,
+        ReadFilter.UNREAD,
+        None,
+    ).where(FeedItem.fetched_at > since)
+    ids = narrowed.subquery()
+    count, newest_fetch = db.execute(
+        select(func.count(), func.max(FeedItem.fetched_at)).where(FeedItem.id.in_(select(ids.c.id)))
+    ).one()
+    if not count:
+        return NewItems(count=0, newest_fetched_at=None, newest_title=None)
+    title = db.scalar(
+        select(FeedItem.title)
+        .where(FeedItem.id.in_(select(ids.c.id)))
+        .order_by(FeedItem.fetched_at.desc(), FeedItem.published_at.desc(), FeedItem.id.desc())
+        .limit(1)
+    )
+    return NewItems(count=count, newest_fetched_at=as_utc(newest_fetch), newest_title=title)
+
+
+def _apply_filters[S: Select[Any]](
     db: Session,
-    statement: Select[tuple[FeedItem, datetime, datetime]],
+    statement: S,
     user: User,
     topics: Sequence[str] | None,
     sources: Sequence[str] | None,
     read_state: ReadFilter,
     query: str | None,
-) -> Select[tuple[FeedItem, datetime, datetime]]:
+) -> S:
     # A predicate over the read join the base query already carries, in
     # the WHERE of the same statement rather than a filter applied to the
     # page afterwards. That is what keeps keyset pagination honest: the

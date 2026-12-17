@@ -395,3 +395,59 @@ def test_install_scheduler_starts_and_stops_with_the_app(
         body = client.get("/api/v1/healthz").json()
         assert body["readiness"][PROBE_NAME]["ok"] is True
     assert service.running is False
+
+
+def _job_ids(scheduler: SchedulerService) -> set[str]:
+    assert scheduler._scheduler is not None
+    return {job.id for job in scheduler._scheduler.get_jobs()}
+
+
+@pytest.mark.parametrize(("key", "expected"), [("", False), ("set", True), ("nonsense", False)])
+def test_the_push_digest_is_scheduled_only_with_a_usable_key(
+    ingest_settings: Settings,
+    engine: Engine,
+    session_factory: sessionmaker[Session],
+    ingest_service: IngestService,
+    key: str,
+    expected: bool,
+) -> None:
+    """No key, no job; a key that does not parse is logged and treated as
+    none, rather than failing every tick."""
+    from pydantic import SecretStr
+
+    from app.push import vapid
+
+    value = vapid.generate_private_key() if key == "set" else key
+    settings = ingest_settings.model_copy(
+        update={"source_refresh_enabled": True, "vapid_private_key": SecretStr(value)}
+    )
+    scheduler = SchedulerService(
+        settings, engine, session_factory, ingest=ingest_service, lock=SingleProcessLock()
+    )
+    try:
+        scheduler.start()
+        assert ("push_digest" in _job_ids(scheduler)) is expected
+        assert "refresh_due_sources" in _job_ids(scheduler)
+    finally:
+        scheduler.shutdown(wait=True)
+
+
+def test_the_push_digest_job_survives_a_failure(
+    ingest_settings: Settings,
+    engine: Engine,
+    session_factory: sessionmaker[Session],
+    ingest_service: IngestService,
+) -> None:
+    class Exploding:
+        def run(self, *, now: object) -> object:
+            raise RuntimeError("boom")
+
+    scheduler = SchedulerService(
+        ingest_settings,
+        engine,
+        session_factory,
+        ingest=ingest_service,
+        lock=SingleProcessLock(),
+        digest=Exploding(),  # type: ignore[arg-type]
+    )
+    assert scheduler.push_digest() == 0

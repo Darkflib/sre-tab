@@ -37,6 +37,7 @@ log = structlog.get_logger("app.scheduler.locks")
 
 SOURCE_LOCK_PREFIX = "sre-tab:source:"
 PRUNE_LOCK_NAME = "sre-tab:prune"
+PUSH_DIGEST_LOCK_NAME = "sre-tab:push-digest"
 
 
 def advisory_key(name: str) -> int:

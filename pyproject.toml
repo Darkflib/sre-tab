@@ -29,6 +29,12 @@ dependencies = [
     # fasttext-predict dependency has no Python 3.14 wheel and compiles
     # from source, which is why the Containerfile's builder carries g++.
     "fast-langdetect>=1.0.1",
+    # Web Push (RFC 8291 payload encryption, RFC 8292 VAPID). The two
+    # web-push-libs building blocks rather than pywebpush, which wraps them
+    # but also pulls in aiohttp and requests; the request itself goes out
+    # over httpx above. Between them they add only `cryptography`.
+    "http-ece>=1.2.3",
+    "py-vapid>=1.9.6",
 ]
 
 [dependency-groups]
@@ -95,7 +101,7 @@ warn_unreachable = true
 exclude = ["^frontend/"]
 
 [[tool.mypy.overrides]]
-module = ["feedparser", "feedparser.*", "apscheduler.*", "fast_langdetect", "fast_langdetect.*", "fasttext"]
+module = ["feedparser", "feedparser.*", "apscheduler.*", "fast_langdetect", "fast_langdetect.*", "fasttext", "http_ece", "py_vapid", "py_vapid.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

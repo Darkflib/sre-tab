@@ -28,7 +28,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.health import ProbeResult, probes
 from app.ingest.service import IngestService
-from app.scheduler.locks import PRUNE_LOCK_NAME, LeaderLock, build_leader_lock, source_lock_name
+from app.push.digest import DIGEST_TICK_SECONDS, DigestService, configured_vapid
+from app.scheduler.locks import (
+    PRUNE_LOCK_NAME,
+    PUSH_DIGEST_LOCK_NAME,
+    LeaderLock,
+    build_leader_lock,
+    source_lock_name,
+)
 from app.settings import Settings
 
 log = structlog.get_logger("app.scheduler")
@@ -54,10 +61,17 @@ class SchedulerService:
         *,
         ingest: IngestService | None = None,
         lock: LeaderLock | None = None,
+        digest: DigestService | None = None,
     ) -> None:
         self._settings = settings
         self._engine = engine
         self.ingest = ingest or IngestService(session_factory, settings)
+        # None unless a usable VAPID key is configured: no key, no job.
+        if digest is None:
+            vapid = configured_vapid(settings)
+            if vapid is not None:
+                digest = DigestService(session_factory, settings, vapid)
+        self.digest = digest
         self._lock = lock if lock is not None else build_leader_lock(engine)
         self._scheduler: BackgroundScheduler | None = None
         self._state_lock = threading.Lock()
@@ -104,6 +118,16 @@ class SchedulerService:
             coalesce=True,
             misfire_grace_time=PRUNE_INTERVAL_SECONDS,
         )
+        if self.digest is not None:
+            scheduler.add_job(
+                self.push_digest,
+                "interval",
+                seconds=DIGEST_TICK_SECONDS,
+                id="push_digest",
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=DIGEST_TICK_SECONDS,
+            )
         scheduler.start()
         self._scheduler = scheduler
         self._started = True
@@ -112,6 +136,7 @@ class SchedulerService:
             tick_seconds=TICK_SECONDS,
             lock_kind=self._lock.kind,
             retention_days=self._settings.feed_retention_days,
+            push_digest=self.digest is not None,
         )
 
     def shutdown(self, *, wait: bool = False) -> None:
@@ -166,6 +191,20 @@ class SchedulerService:
             with self._state_lock:
                 self._last_prune_at = datetime.now(UTC)
         return removed
+
+    def push_digest(self, *, now: datetime | None = None) -> int:
+        """Send due digests. Returns how many people were notified."""
+        if self.digest is None:
+            return 0
+        moment = now or datetime.now(UTC)
+        try:
+            with self._lock.acquire(PUSH_DIGEST_LOCK_NAME) as acquired:
+                if acquired:
+                    return self.digest.run(now=moment).notified
+        except Exception as exc:
+            # Deliberately broad: the digest job must survive anything.
+            log.exception("scheduler_push_digest_failed", error_class=type(exc).__name__)
+        return 0
 
     # -- readiness -------------------------------------------------------
 

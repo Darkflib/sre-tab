@@ -48,6 +48,15 @@ MUTATIONS: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {
         {"json": {"label": "another", "scope": "read"}},
     ),
     ("DELETE", "/api/v1/me/tokens/{token_id}"): ("/api/v1/me/tokens/1", {}),
+    ("POST", "/api/v1/me/push/subscriptions"): (
+        "/api/v1/me/push/subscriptions",
+        {"json": {"endpoint": "https://fcm.googleapis.com/fcm/send/x", "keys": {}}},
+    ),
+    ("DELETE", "/api/v1/me/push/subscriptions"): (
+        "/api/v1/me/push/subscriptions?endpoint=https://fcm.googleapis.com/fcm/send/x",
+        {},
+    ),
+    ("POST", "/api/v1/me/push/test"): ("/api/v1/me/push/test", {}),
     ("PUT", "/api/v1/items/{item_id}/read-state"): (
         "/api/v1/items/1/read-state",
         {"json": {"read": True}},
