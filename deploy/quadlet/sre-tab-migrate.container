@@ -7,7 +7,7 @@ After=sre-tab-db.service
 
 [Container]
 ContainerName=sre-tab-migrate
-Image=ghcr.io/darkflib/sre-tab:sha-7964d119a2da9d1fc780607d8e731a08c87b224a@sha256:7c64e6a6925b68bd2961e39b1eef393fdaa17fca6181d8f1c63c9741a72040ef
+Image=ghcr.io/darkflib/sre-tab:sha-ed43f39b1a029365a70a740a6ea2791c1b6036b4@sha256:7e2d0f9e56b9a9eaaa15f73120b47852a70c019e044e0634c88ade36a6f20abd
 # Pinned by digest and changed only by deploy/scripts/promote.sh, which moves
 # every unit running this image together. They must all name the same digest —
 # CI fails if they disagree — because they are one artefact: migrations, the
