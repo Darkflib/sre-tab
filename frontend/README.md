@@ -63,8 +63,9 @@ against the document; Node's undici throws.
   `/feed`, `/bookmarks`, `/settings`; unknown paths must fall back to
   `index.html`, *except* `/api/*`, which proxies upstream to FastAPI.
 - **Caching:** `dist/assets/*` are content-hashed and safe to serve
-  `immutable`. `dist/index.html` and `dist/theme-init.js` are not hashed and
-  must be revalidated.
+  `immutable`. `dist/index.html`, `dist/theme-init.js`, and `dist/sw.js` are
+  not hashed and must be revalidated. `sw.js` above all: a cached copy of it
+  is how a browser keeps running a retired worker.
 - **Build-time environment:** none required. Three optional overrides exist
   and should stay unset unless the operator has changed the matching server
   setting:
@@ -75,6 +76,49 @@ against the document; Node's undici throws.
   | `VITE_CSRF_HEADER_NAME` | `X-CSRF-Token` | `CSRF_HEADER_NAME` |
 
   Changing either server-side requires a frontend rebuild.
+
+<a id="installable-app"></a>
+## Installable app
+
+The build is an installable PWA: Chrome on Android offers "Install app", and
+Safari on iOS installs it from Share → Add to Home Screen.
+
+- **`public/manifest.json`** names the app, starts it at `/feed`, and runs it
+  `standalone`. Served as `.json` rather than `.webmanifest` so Caddy's MIME
+  table, under `nosniff`, needs nothing added.
+- **Icons** are drawn in `public/icons/icon.svg` (rounded, for `any`) and
+  `icon-maskable.svg` (full-bleed, for Android's mask and for iOS, which
+  fills transparency with black). The PNGs are committed. After editing
+  either SVG, run `npm run icons`, which renders them with Playwright's
+  Chromium.
+- **`public/sw.js`**, registered from `src/pwa/register.ts` in production
+  builds only:
+  - Navigations go to the network first and fall back to the cached
+    document only when the network fails, so a deployment is still seen
+    the moment it lands.
+  - `/assets/*` is served cache-first.
+  - `/api/`, `/docs`, cross-origin requests, and anything but `GET` are
+    never touched. API responses are per-user, and the OAuth login and
+    callback are navigations under `/api/`.
+  - Each build registers `/sw.js?v=<version>+<commit>`, so each deployment
+    installs a fresh worker and drops the previous cache.
+  - Install precaches the document and every `/assets/` file it names, and
+    fails rather than installing a worker that could not start the app
+    offline.
+- **Kill switch.** To retire the worker, ship an `sw.js` whose install
+  handler calls `self.registration.unregister()` and deletes the
+  `sre-tab-*` caches. Browsers check `sw.js` on every navigation, because
+  it is served `no-store`.
+- **Signing in from an installed app.** On iOS a home-screen app has its own
+  cookie jar, separate from Safari's. You sign in to GitHub again the first
+  time, and again whenever the session expires (`SESSION_TTL_DAYS`, 14 by
+  default).
+- **Checks.** `src/pwa/*.test.ts` hold the manifest, icons, and the
+  worker's routing rules. `npm run check:pwa` builds nothing itself: run it
+  after `npm run build`. It serves `dist/` the way the Caddyfile does and
+  asks Chromium what it makes of the manifest, the icons, and the worker,
+  online and offline. It does not use `Page.getInstallabilityErrors`, which
+  in current Chromium reports a page with no manifest as installable.
 
 ## Content Security Policy
 

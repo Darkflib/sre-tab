@@ -386,6 +386,18 @@ jobs:
         run: npm run build
         working-directory: frontend
 
+      # Installability and the service worker's routing, asked of Chromium
+      # against the build above. The browser comes from the playwright
+      # package pinned in package-lock.json, so its version is reviewed like
+      # any other. Page.getInstallabilityErrors is not used: it reports []
+      # with no manifest at all. See scripts/check-pwa.mjs.
+      - name: Chromium for the PWA check
+        run: npx --no-install playwright install --with-deps chromium
+        working-directory: frontend
+      - name: PWA check
+        run: npm run check:pwa
+        working-directory: frontend
+
       # The control for the container job's footer check. That job greps the
       # image's bundle for this commit and this repository's URL, and the
       # grep is evidence only if the values can get there by no other route
