@@ -4,7 +4,12 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api/client';
-import { usePagedResource, type Page, type PagedResource } from './usePagedResource';
+import {
+  RELOAD_WRITE_WAIT_MS,
+  usePagedResource,
+  type Page,
+  type PagedResource,
+} from './usePagedResource';
 
 /**
  * The half of the hook `usePagedResource.test.ts` cannot reach: the effects.
@@ -601,6 +606,182 @@ describe('reload', () => {
     expect(calls).toHaveLength(2);
     expect(hook.current.entries).toEqual([]);
     expect(calls[0].signal.aborted).toBe(true);
+  });
+});
+
+// --- reload while writes are open --------------------------------------
+
+/**
+ * The race behind the Refresh button and the `r` shortcut: mark a card
+ * read, refresh before the write commits, and the refetched page can carry
+ * the old value. The write's success then has nothing to patch, so the
+ * stale value stands until the next refresh. Each case below starts from a
+ * loaded list with one write registered and still open.
+ */
+async function withOpenWrite() {
+  const { calls, useSubject } = scenario();
+  const hook = await renderHook(useSubject, { key: 'a', enabled: true });
+  await settle(() => {
+    calls[0].pending.resolve({ entries: rows(1, 2), nextCursor: null });
+  });
+  const write = deferred<null>();
+  let tracked!: Promise<null>;
+  await settle(() => {
+    tracked = hook.current.track(write.promise);
+  });
+  return { calls, hook, write, tracked };
+}
+
+describe('reload while a write is open', () => {
+  it('waits for the write to commit before refetching', async () => {
+    const { calls, hook, write } = await withOpenWrite();
+
+    await settle(() => {
+      hook.current.reload();
+    });
+
+    // This is the assertion that fails without the fix: the refetch
+    // started here would race the write it was asked after.
+    expect(calls).toHaveLength(1);
+    expect(hook.current.entries).toEqual(rows(1, 2));
+
+    await settle(() => {
+      write.resolve(null);
+    });
+    await settle();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].cursor).toBeUndefined();
+  });
+
+  it('refetches after a write that fails, and leaves the rejection to the caller', async () => {
+    const { calls, hook, write, tracked } = await withOpenWrite();
+    const outcome = tracked.then(
+      () => 'resolved',
+      () => 'rejected',
+    );
+
+    await settle(() => {
+      hook.current.reload();
+    });
+    await settle(() => {
+      write.reject(new ApiError(500, 'Server error.'));
+    });
+    await settle();
+
+    expect(calls).toHaveLength(2);
+    await expect(outcome).resolves.toBe('rejected');
+  });
+
+  it('waits for every open write, not only the first to settle', async () => {
+    const { calls, hook, write } = await withOpenWrite();
+    const second = deferred<null>();
+    await settle(() => {
+      void hook.current.track(second.promise);
+      hook.current.reload();
+    });
+
+    await settle(() => {
+      write.resolve(null);
+    });
+    await settle();
+    expect(calls).toHaveLength(1);
+
+    await settle(() => {
+      second.resolve(null);
+    });
+    await settle();
+    expect(calls).toHaveLength(2);
+  });
+
+  it('folds repeated reloads asked for meanwhile into one refetch', async () => {
+    const { calls, hook, write } = await withOpenWrite();
+
+    await settle(() => {
+      hook.current.reload();
+      hook.current.reload();
+    });
+    await settle(() => {
+      hook.current.reload();
+    });
+    await settle(() => {
+      write.resolve(null);
+    });
+    await settle();
+
+    expect(calls).toHaveLength(2);
+  });
+
+  it('does not wait for a write that has already settled', async () => {
+    const { calls, hook, write } = await withOpenWrite();
+    await settle(() => {
+      write.resolve(null);
+    });
+    await settle();
+
+    await settle(() => {
+      hook.current.reload();
+    });
+
+    expect(calls).toHaveLength(2);
+  });
+
+  it('goes ahead regardless once a write has hung past the deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { calls, hook } = await withOpenWrite();
+      await settle(() => {
+        hook.current.reload();
+      });
+
+      await settle(() => {
+        vi.advanceTimersByTime(RELOAD_WRITE_WAIT_MS - 1);
+      });
+      expect(calls).toHaveLength(1);
+
+      await settle(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not refetch twice when the write settles after the deadline fired', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { calls, hook, write } = await withOpenWrite();
+      await settle(() => {
+        hook.current.reload();
+      });
+      await settle(() => {
+        vi.advanceTimersByTime(RELOAD_WRITE_WAIT_MS);
+      });
+      await settle(() => {
+        write.resolve(null);
+      });
+      await settle();
+
+      expect(calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a queued reload on unmount', async () => {
+    const { calls, hook, write } = await withOpenWrite();
+    await settle(() => {
+      hook.current.reload();
+    });
+
+    await hook.unmount();
+    await settle(() => {
+      write.resolve(null);
+    });
+    await settle();
+
+    expect(calls).toHaveLength(1);
   });
 });
 

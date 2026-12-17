@@ -597,6 +597,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Refresh no longer undoes a change still being saved.** Marking a card
+  read or bookmarking it and then pressing Refresh (or `r`) straight away
+  could fetch the list before the server held the change, and show the
+  old state until the next refresh. A refresh now waits for writes still
+  in flight, up to ten seconds, then fetches.
+
 - **`restore.sh` polled a hardcoded 8080 for its post-restore health check.**
   On a host that had moved the published port, a restore that had succeeded
   in every respect ended by declaring the application unhealthy and exiting 1
