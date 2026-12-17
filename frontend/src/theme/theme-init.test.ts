@@ -4,7 +4,7 @@ import vm from 'node:vm';
 
 import { describe, expect, it } from 'vitest';
 
-import { THEME_STORAGE_KEY } from './theme';
+import { THEME_COLOR, THEME_STORAGE_KEY } from './theme';
 
 /**
  * `public/theme-init.js` is the anti-flash script: a blocking, same-origin,
@@ -30,12 +30,15 @@ interface RunResult {
   dataTheme: string | null;
   colorScheme: string | undefined;
   queriedFor: string[];
+  /** The `content` each of the two theme-color metas was left with. */
+  themeColors: (string | undefined)[];
 }
 
 function run(options: { stored?: string | null; osDark?: boolean; storageThrows?: boolean }): RunResult {
   const attributes = new Map<string, string>();
   const style: Record<string, string> = {};
   const queriedFor: string[] = [];
+  const themeColors = [new Map<string, string>(), new Map<string, string>()];
 
   const context = vm.createContext({
     window: {
@@ -55,11 +58,20 @@ function run(options: { stored?: string | null; osDark?: boolean; storageThrows?
         setAttribute: (name: string, value: string) => attributes.set(name, value),
         style,
       },
+      querySelectorAll: (selector: string) =>
+        selector === 'meta[name="theme-color"]'
+          ? themeColors.map((meta) => ({ setAttribute: (name: string, value: string) => meta.set(name, value) }))
+          : [],
     },
   });
 
   vm.runInContext(SOURCE, context);
-  return { dataTheme: attributes.get('data-theme') ?? null, colorScheme: style.colorScheme, queriedFor };
+  return {
+    dataTheme: attributes.get('data-theme') ?? null,
+    colorScheme: style.colorScheme,
+    queriedFor,
+    themeColors: themeColors.map((meta) => meta.get('content')),
+  };
 }
 
 describe('theme-init.js', () => {
@@ -109,6 +121,20 @@ describe('theme-init.js', () => {
       }
     }
   });
+
+  it.each([
+    ['dark', false, 'dark'],
+    ['light', true, 'light'],
+    ['system', true, 'dark'],
+    ['system', false, 'light'],
+  ] as const)(
+    'paints the status bar for %s + osDark=%s as %s before first paint',
+    (stored, osDark, expected) => {
+      // Both metas, not just the one whose media query matches: an explicit
+      // choice that disagrees with the OS must win over that query.
+      expect(run({ stored, osDark }).themeColors).toEqual([THEME_COLOR[expected], THEME_COLOR[expected]]);
+    },
+  );
 
   it('asks only about prefers-color-scheme: dark', () => {
     const { queriedFor } = run({ stored: 'system', osDark: true });
