@@ -26,6 +26,7 @@ from app.db.models import (
 from app.db.session import build_session_factory
 from app.push import vapid
 from app.push.digest import DigestService, digest_message
+from app.push.sender import Outcome
 from app.services import push
 from app.settings import Settings
 from tests.push.conftest import BASE_TIME, VAPID_PRIVATE_KEY, Browser
@@ -288,3 +289,20 @@ def test_the_read_gate_is_released_before_anything_is_sent(
 
     assert digest.run(now=BASE_TIME + timedelta(minutes=5), read_gate=Gate()).notified == 1
     assert events == ["gate taken", "gate released", "sent"]
+
+
+def test_a_gone_reply_deletes_only_the_subscription_it_was_sent_to(
+    db_session: Session, test_user: User, browser: Browser
+) -> None:
+    """SQLite can hand a deleted row's id to a new device while a send is in
+    flight. A late 410 for the old endpoint must not delete the new one."""
+    [(sub_id, sent)] = push.targets_for(db_session, test_user.id).items()
+    row = db_session.get(PushSubscription, sub_id)
+    assert row is not None
+    row.endpoint = sent.endpoint + "-reused-id"  # the id now names another device
+    db_session.commit()
+
+    push.record_outcomes(db_session, {sub_id: Outcome.GONE}, {sub_id: sent}, now=BASE_TIME)
+    db_session.commit()
+
+    assert db_session.get(PushSubscription, sub_id) is not None

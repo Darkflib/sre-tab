@@ -144,11 +144,25 @@ export async function disablePush(): Promise<void> {
  * it. Never throws: signing out must not depend on a push service.
  */
 export async function releasePushSubscription(): Promise<void> {
+  let subscription: PushSubscription | null;
   try {
-    await disablePush();
+    subscription = await currentSubscription();
   } catch {
-    // The browser half goes first in disablePush, so nothing can arrive;
-    // a server row left behind is deleted at its first 410.
+    return;
+  }
+  if (!subscription) return;
+  const { endpoint } = subscription;
+  // Each half on its own, unlike disablePush: if the browser will not let
+  // go, the server must still stop sending, and the other way round.
+  try {
+    await subscription.unsubscribe();
+  } catch {
+    // The server half below still stops the digest.
+  }
+  try {
+    await deletePushSubscription(endpoint);
+  } catch {
+    // The browser half above already stopped delivery; the row goes at its first 410.
   }
 }
 

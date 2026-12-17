@@ -139,7 +139,7 @@ def send_test(
     }
     with build_client() as client:
         outcomes = deliver(client, vapid, targets, message, subject=settings.vapid_claim_subject)
-    push.record_outcomes(db, outcomes, now=datetime.now(UTC))
+    push.record_outcomes(db, outcomes, targets, now=datetime.now(UTC))
     db.commit()
     result = PushTestResult(
         delivered=sum(outcome is Outcome.DELIVERED for outcome in outcomes.values()),

@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import PushSubscription, User, UserPushState
@@ -65,16 +66,36 @@ def targets_for(db: Session, user_id: int) -> dict[int, Target]:
     return {row.id: Target(endpoint=row.endpoint, p256dh=row.p256dh, auth=row.auth) for row in rows}
 
 
-def record_outcomes(db: Session, outcomes: Mapping[int, Outcome], *, now: datetime) -> None:
-    """Delete what the push service said is gone; stamp what arrived."""
+def record_outcomes(
+    db: Session,
+    outcomes: Mapping[int, Outcome],
+    targets: Mapping[int, Target],
+    *,
+    now: datetime,
+) -> None:
+    """Delete what the push service said is gone; stamp what arrived.
+
+    Matched on id *and* endpoint, the subscription that was actually sent
+    to. SQLite reuses the highest id after a delete, so while a send is in
+    flight the id alone can come to name a different device's row, and a
+    late 410 for the old endpoint would delete the new one.
+    """
+
+    def sent_to(ids: list[int]) -> Any:
+        return or_(
+            *(
+                and_(
+                    PushSubscription.id == sub_id,
+                    PushSubscription.endpoint == targets[sub_id].endpoint,
+                )
+                for sub_id in ids
+            )
+        )
+
     gone = [sub_id for sub_id, outcome in outcomes.items() if outcome is Outcome.GONE]
     delivered = [sub_id for sub_id, outcome in outcomes.items() if outcome is Outcome.DELIVERED]
     if gone:
-        db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
+        db.execute(delete(PushSubscription).where(sent_to(gone)))
     if delivered:
-        db.execute(
-            update(PushSubscription)
-            .where(PushSubscription.id.in_(delivered))
-            .values(last_success_at=now)
-        )
+        db.execute(update(PushSubscription).where(sent_to(delivered)).values(last_success_at=now))
     db.flush()

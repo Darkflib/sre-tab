@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { savePushSubscription } from '../api/endpoints';
+import { deletePushSubscription, savePushSubscription } from '../api/endpoints';
 
 import { enablePush, releasePushSubscription } from './push';
 
@@ -42,6 +42,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(savePushSubscription).mockReset();
+  // Calls left from an earlier test would otherwise satisfy a later assertion.
+  vi.mocked(deletePushSubscription).mockReset();
   Reflect.deleteProperty(navigator, 'serviceWorker');
 });
 
@@ -100,5 +102,21 @@ describe('releasePushSubscription', () => {
     vi.mocked(deletePushSubscription).mockRejectedValue(new Error('offline'));
 
     await expect(releasePushSubscription()).resolves.toBeUndefined();
+  });
+});
+
+describe('releasePushSubscription when the browser will not let go', () => {
+  it('still tells the server, so the digest stops', async () => {
+    const { deletePushSubscription } = await import('../api/endpoints');
+    const pushManager = { getSubscription: vi.fn(() => Promise.resolve(subscription)) };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: vi.fn(() => Promise.resolve({ pushManager })) },
+    });
+    subscription.unsubscribe.mockRejectedValue(new Error('browser refused'));
+    vi.mocked(deletePushSubscription).mockResolvedValue(undefined);
+
+    await expect(releasePushSubscription()).resolves.toBeUndefined();
+    expect(deletePushSubscription).toHaveBeenCalledWith(subscription.endpoint);
   });
 });

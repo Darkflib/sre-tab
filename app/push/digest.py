@@ -195,7 +195,7 @@ class DigestService:
 
         delivered = any(outcome is Outcome.DELIVERED for outcome in outcomes.values())
         with self._sessions() as db:
-            push.record_outcomes(db, outcomes, now=now)
+            push.record_outcomes(db, outcomes, targets, now=now)
             if delivered:
                 state = db.get(UserPushState, user_id)
                 if state is not None and found.newest_fetched_at is not None:
