@@ -13,14 +13,15 @@ import { useSession } from '../session/useSession';
  * `anonymous`, which lands the user back on `/` from wherever they were.
  */
 export function AuthenticatedArea() {
-  const { status, preferences, error, reload } = useSession();
+  const { status, user, preferences, error, reload } = useSession();
+  const userId = user?.id;
   const location = useLocation();
 
   // Once per sign-in: keeps the server's copy of this browser's push
   // subscription current, and moves it to whoever is now signed in.
   useEffect(() => {
-    if (status === 'authenticated') void syncPushSubscription();
-  }, [status]);
+    if (status === 'authenticated' && userId !== undefined) void syncPushSubscription(userId);
+  }, [status, userId]);
 
   if (status === 'loading') {
     return (

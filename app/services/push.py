@@ -11,11 +11,12 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import PushSubscription, User, UserPushState
 from app.push.sender import Outcome, Target
+from app.services.upsert import insert_ignore, upsert_returning
 
 
 def subscribe(
@@ -27,18 +28,25 @@ def subscribe(
     against somebody else, that device has since signed in as ``user``,
     and notifying the previous owner on a device they no longer use would
     send their feed to whoever holds it now.
+
+    Both writes are single ``ON CONFLICT`` statements, not a read followed
+    by an insert (``app.services.upsert`` has the reasoning). Two first
+    subscriptions for one person arrive together more often than it sounds
+    — the settings button and the sign-in sync, or two devices turned on
+    at once — and with a read first, both see nothing, both insert, and
+    the loser's request is a 500 on a unique constraint.
     """
-    existing = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
-    if existing is None:
-        db.add(PushSubscription(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth))
-    else:
-        existing.user_id = user.id
-        existing.p256dh = p256dh
-        existing.auth = auth
+    upsert_returning(
+        db,
+        PushSubscription,
+        {"user_id": user.id, "endpoint": endpoint, "p256dh": p256dh, "auth": auth},
+        index_elements=["endpoint"],
+        update={"user_id": user.id, "p256dh": p256dh, "auth": auth},
+    )
     # The first subscription starts the clock: nothing fetched before it
-    # is "new" to someone who has only just asked to be told.
-    if db.get(UserPushState, user.id) is None:
-        db.add(UserPushState(user_id=user.id, watermark_at=now))
+    # is "new" to someone who has only just asked to be told. DO NOTHING,
+    # so a later subscription never moves a clock that is already running.
+    insert_ignore(db, UserPushState, [{"user_id": user.id, "watermark_at": now}])
     db.flush()
 
 
@@ -64,6 +72,30 @@ def subscription_count(db: Session, user_id: int) -> int:
 def targets_for(db: Session, user_id: int) -> dict[int, Target]:
     rows = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id)).all()
     return {row.id: Target(endpoint=row.endpoint, p256dh=row.p256dh, auth=row.auth) for row in rows}
+
+
+def still_bound(db: Session, *, user_id: int, subscription_id: int, endpoint: str) -> bool:
+    """Whether the row read as ``(subscription_id, endpoint)`` for
+    ``user_id`` is still exactly that.
+
+    The digest reads its targets and then sends with no session open, and
+    in between the endpoint can move: the device signs in as somebody else
+    and :func:`subscribe` re-points the row. A send bound to what was read
+    would then put the previous owner's digest on the new owner's device.
+    The triple, not the id alone, for the reason :func:`record_outcomes`
+    gives.
+    """
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    PushSubscription.id == subscription_id,
+                    PushSubscription.endpoint == endpoint,
+                    PushSubscription.user_id == user_id,
+                )
+            )
+        )
+    )
 
 
 def record_outcomes(

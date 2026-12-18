@@ -614,6 +614,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A digest can no longer reach a device that changed hands mid-send.**
+  The digest reads a person's subscriptions and then sends with no session
+  open; if the device signed in as somebody else in between, the previous
+  owner's count and newest title went to the new owner's device. Each send
+  now first checks that the subscription is still the same id, endpoint,
+  and owner it was read as, and skips it if not. The window left is one
+  query to one POST, not the whole digest.
+
+- **A different account signing in after a session expired no longer
+  inherits the previous account's notifications on a failed sync.** The
+  browser now remembers, locally, which account its subscription was last
+  stored for. A sync that fails for that same account keeps the
+  subscription, so a transient error does not silently turn notifications
+  off; one that fails for a different or unknown account lets the browser
+  subscription go, so the previous account's digest stops arriving and the
+  server deletes the row at its next send.
+
+- **Two first subscriptions for one person at once no longer 500.** The
+  settings button and the sign-in sync, or two devices turned on together,
+  could both read "no row" and both insert, and the loser failed on the
+  endpoint or the push-state unique constraint. Both writes are now single
+  `ON CONFLICT` statements through `app/services/upsert.py`, on SQLite and
+  PostgreSQL alike; a later subscription takes over the endpoint and never
+  restarts a digest clock that is already running.
+
 - **Refresh no longer undoes a change still being saved.** Marking a card
   read or bookmarking it and then pressing Refresh (or `r`) straight away
   could fetch the list before the server held the change, and show the

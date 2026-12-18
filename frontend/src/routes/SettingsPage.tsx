@@ -210,7 +210,7 @@ export function SettingsPage() {
 
       <LanguagesSection preferences={preferences} onSave={save} />
 
-      <NotificationsSection />
+      <NotificationsSection ownerId={user.id} />
 
       <ApiTokensSection />
 

@@ -51,7 +51,7 @@ describe('enablePush', () => {
   it('keeps the browser subscription once the server has stored it', async () => {
     vi.mocked(savePushSubscription).mockResolvedValue(undefined);
 
-    await enablePush(PUBLIC_KEY);
+    await enablePush(PUBLIC_KEY, 1);
 
     expect(savePushSubscription).toHaveBeenCalledOnce();
     expect(subscription.unsubscribe).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ describe('enablePush', () => {
     const failure = new Error('503');
     vi.mocked(savePushSubscription).mockRejectedValue(failure);
 
-    await expect(enablePush(PUBLIC_KEY)).rejects.toBe(failure);
+    await expect(enablePush(PUBLIC_KEY, 1)).rejects.toBe(failure);
 
     // Otherwise the screen, which reads the browser's subscription, says "on".
     expect(subscription.unsubscribe).toHaveBeenCalledOnce();
@@ -72,7 +72,7 @@ describe('enablePush', () => {
     vi.mocked(savePushSubscription).mockRejectedValue(failure);
     subscription.unsubscribe.mockRejectedValue(new Error('unsubscribe failed'));
 
-    await expect(enablePush(PUBLIC_KEY)).rejects.toBe(failure);
+    await expect(enablePush(PUBLIC_KEY, 1)).rejects.toBe(failure);
   });
 });
 

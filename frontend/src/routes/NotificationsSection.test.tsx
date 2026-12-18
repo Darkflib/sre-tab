@@ -13,6 +13,7 @@ import { describeTest, NotificationsSection, type NotificationsDeps } from './No
  */
 
 const KEY = 'BPublicKey';
+const OWNER = 7;
 
 function status(overrides: Partial<PushStatus> = {}): PushStatus {
   return { available: true, public_key: KEY, subscriptions: 0, digest_interval_minutes: 240, ...overrides };
@@ -70,7 +71,7 @@ async function settle(): Promise<void> {
 
 async function render(injected: NotificationsDeps): Promise<void> {
   act(() => {
-    root.render(createElement(NotificationsSection, { deps: injected }));
+    root.render(createElement(NotificationsSection, { ownerId: OWNER, deps: injected }));
   });
   await settle();
 }
@@ -101,7 +102,7 @@ describe('NotificationsSection', () => {
 
     await press('Turn on for this device');
 
-    expect(injected.enable).toHaveBeenCalledWith(KEY);
+    expect(injected.enable).toHaveBeenCalledWith(KEY, OWNER);
     expect(host.querySelector('[data-testid="push-state"]')?.textContent).toContain('On for this device.');
     expect(host.textContent).toContain('1 device in total.');
     expect(button('Send a test')).toBeTruthy();

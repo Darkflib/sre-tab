@@ -9,6 +9,9 @@ watermark; nothing new means nothing sent and nothing changed.
 Network I/O happens with no session open. Each person's work is two short
 transactions either side of the sends, so a slow push service holds no
 database connection and one person's failure cannot roll back another's.
+Because the targets are read before the sends, each send first checks that
+its subscription still belongs to the person it was read for: an endpoint
+that moved to another account in between is skipped, not sent their digest.
 
 The watermark moves only when at least one device accepted the message.
 If every send failed — a push-service outage — the same items are counted
@@ -84,10 +87,18 @@ def deliver(
     message: dict[str, Any],
     *,
     subject: str,
+    still_bound: Callable[[int, Target], bool] | None = None,
 ) -> dict[int, Outcome]:
+    """Send ``message`` to each target; a target ``still_bound`` rejects is
+    skipped, and has no outcome to record."""
     outcomes: dict[int, Outcome] = {}
     for sub_id, target in targets.items():
         try:
+            # Immediately before the POST, so the window it leaves is one
+            # query to one send rather than every device's round trip.
+            if still_bound is not None and not still_bound(sub_id, target):
+                log.info("push_send_skipped_moved", subscription_id=sub_id)
+                continue
             outcomes[sub_id] = send(client, vapid, target, message, subject=subject)
         except ValueError:
             raise  # an oversized payload is this server's bug, not this device's
@@ -185,12 +196,19 @@ class DigestService:
         if found.count == 0 or not targets:
             return False
 
+        def still_bound(sub_id: int, target: Target) -> bool:
+            with self._sessions() as db:
+                return push.still_bound(
+                    db, user_id=user_id, subscription_id=sub_id, endpoint=target.endpoint
+                )
+
         outcomes = deliver(
             client,
             self._vapid,
             targets,
             digest_message(found.count, found.newest_title),
             subject=self._settings.vapid_claim_subject,
+            still_bound=still_bound,
         )
 
         delivered = any(outcome is Outcome.DELIVERED for outcome in outcomes.values())
@@ -207,6 +225,7 @@ class DigestService:
             user_id=user_id,
             items=found.count,
             devices=len(targets),
+            skipped=len(targets) - len(outcomes),
             delivered=sum(outcome is Outcome.DELIVERED for outcome in outcomes.values()),
             gone=sum(outcome is Outcome.GONE for outcome in outcomes.values()),
         )
