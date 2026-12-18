@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import PushSubscription, User, UserPushState
 from app.push.sender import Outcome, Target
+from app.services.upsert import insert_ignore, upsert_returning
 
 
 def subscribe(
@@ -27,18 +28,25 @@ def subscribe(
     against somebody else, that device has since signed in as ``user``,
     and notifying the previous owner on a device they no longer use would
     send their feed to whoever holds it now.
+
+    Both writes are single ``ON CONFLICT`` statements, not a read followed
+    by an insert (``app.services.upsert`` has the reasoning). Two first
+    subscriptions for one person arrive together more often than it sounds
+    — the settings button and the sign-in sync, or two devices turned on
+    at once — and with a read first, both see nothing, both insert, and
+    the loser's request is a 500 on a unique constraint.
     """
-    existing = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
-    if existing is None:
-        db.add(PushSubscription(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth))
-    else:
-        existing.user_id = user.id
-        existing.p256dh = p256dh
-        existing.auth = auth
+    upsert_returning(
+        db,
+        PushSubscription,
+        {"user_id": user.id, "endpoint": endpoint, "p256dh": p256dh, "auth": auth},
+        index_elements=["endpoint"],
+        update={"user_id": user.id, "p256dh": p256dh, "auth": auth},
+    )
     # The first subscription starts the clock: nothing fetched before it
-    # is "new" to someone who has only just asked to be told.
-    if db.get(UserPushState, user.id) is None:
-        db.add(UserPushState(user_id=user.id, watermark_at=now))
+    # is "new" to someone who has only just asked to be told. DO NOTHING,
+    # so a later subscription never moves a clock that is already running.
+    insert_ignore(db, UserPushState, [{"user_id": user.id, "watermark_at": now}])
     db.flush()
 
 
