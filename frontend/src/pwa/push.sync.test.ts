@@ -107,6 +107,32 @@ describe('syncPushSubscription after a failed save', () => {
   });
 });
 
+describe('two tabs syncing one subscription during a handover', () => {
+  it('does not let a stale failure undo the other tab’s successful transfer', async () => {
+    storedFor(PREVIOUS);
+    let failSecond: (reason: Error) => void = () => undefined;
+    vi.mocked(savePushSubscription)
+      .mockImplementationOnce(
+        () =>
+          new Promise<undefined>((_, reject) => {
+            failSecond = reject;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    // Both start while the record still names PREVIOUS.
+    const slow = syncPushSubscription(NEXT);
+    await syncPushSubscription(NEXT);
+    expect(window.localStorage.getItem(PUSH_OWNER_STORAGE_KEY)).toBe(String(NEXT));
+
+    failSecond(new Error('503'));
+    await slow;
+
+    expect(subscription.unsubscribe).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(PUSH_OWNER_STORAGE_KEY)).toBe(String(NEXT));
+  });
+});
+
 describe('syncPushSubscription after a successful save', () => {
   it('records the new owner, so a later failure for them is kept', async () => {
     storedFor(PREVIOUS);

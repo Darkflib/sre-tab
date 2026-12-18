@@ -210,12 +210,14 @@ export async function syncPushSubscription(userId: number): Promise<void> {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const subscription = await currentSubscription();
     if (!subscription) return;
-    const handover = readStoredValue(PUSH_OWNER_STORAGE_KEY) !== String(userId);
     try {
       await savePushSubscription(subscriptionBody(subscription));
       rememberOwner(userId);
     } catch {
-      if (!handover) return;
+      // Read after the failure, not before the save: another tab's sync of
+      // the same subscription may have succeeded meanwhile, and a stale
+      // failure must not undo a transfer that worked.
+      if (readStoredValue(PUSH_OWNER_STORAGE_KEY) === String(userId)) return;
       forgetOwner();
       await subscription.unsubscribe();
     }
