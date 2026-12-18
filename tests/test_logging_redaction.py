@@ -128,3 +128,63 @@ def test_redaction_reaches_inside_the_rendered_traceback(
     assert "ingest_failed" in captured
     assert OAUTH_CODE not in captured
     assert REDACTED in captured
+
+
+# --- stdlib loggers the structlog chain never sees ----------------------
+
+PUSH_ENDPOINT = "https://fcm.googleapis.com/fcm/send/capability-token-abc123"
+
+
+def test_uvicorn_access_log_drops_the_query_string(configured_logging: None) -> None:
+    """uvicorn logs the request target whole; an OAuth code or a push
+    endpoint in a query string would land in the access log."""
+    import logging
+
+    seen: list[logging.LogRecord] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record)
+
+    # A handler on the logger itself: uvicorn sets propagate off, so a
+    # root-level capture would see nothing and pass for the wrong reason.
+    access = logging.getLogger("uvicorn.access")
+    handler, level, disabled = Keep(), access.level, access.disabled
+    access.addHandler(handler)
+    access.setLevel(logging.INFO)
+    access.disabled = False
+    try:
+        access.info(
+            '%s - "%s %s HTTP/%s" %d',
+            "127.0.0.1:5000",
+            "DELETE",
+            f"/api/v1/me/push/subscriptions?endpoint={PUSH_ENDPOINT}&code={OAUTH_CODE}",
+            "1.1",
+            204,
+        )
+    finally:
+        access.removeHandler(handler)
+        access.setLevel(level)
+        access.disabled = disabled
+    [record] = seen
+    line = record.getMessage()
+    assert "/api/v1/me/push/subscriptions" in line  # the path is kept
+    assert "capability-token" not in line
+    assert OAUTH_CODE not in line
+
+
+def test_httpx_does_not_log_request_urls(
+    configured_logging: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A push endpoint is a capability URL, and httpx logs each URL at INFO."""
+    import logging
+
+    import httpx
+    import respx
+
+    caplog.set_level(logging.DEBUG)
+    with respx.mock:
+        respx.post(PUSH_ENDPOINT).mock(return_value=httpx.Response(201))
+        with httpx.Client() as client:
+            client.post(PUSH_ENDPOINT, content=b"x")
+    assert "capability-token" not in caplog.text

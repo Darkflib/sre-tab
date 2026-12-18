@@ -20,7 +20,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser
-from app.api.v1 import tokens
+from app.api.v1 import push, tokens
 from app.api.v1.schemas import ErrorResponse, MeResponse, PreferencesOut, PreferencesPatch, UserOut
 from app.auth.sessions import clear_csrf_cookie, clear_session_cookie
 from app.db.models import User
@@ -30,6 +30,7 @@ from app.settings import Settings
 
 router = APIRouter(prefix="/me", tags=["me"])
 router.include_router(tokens.router)
+router.include_router(push.router)
 
 log = structlog.get_logger(__name__)
 

@@ -52,6 +52,18 @@ interface Worker {
   /** Makes every cache write reject, as a full or evicted store does. */
   failWrites: () => void;
   skipWaitingCalled: () => boolean;
+  /** Every `showNotification` call, as `[title, options]`. */
+  shown: [string, Record<string, unknown>][];
+  /** Windows `clients.matchAll` reports; mutate to set up a scenario. */
+  windows: FakeWindow[];
+  opened: string[];
+}
+
+interface FakeWindow {
+  url: string;
+  focused: boolean;
+  navigatedTo: string | null;
+  refusesNavigate?: boolean;
 }
 
 const keyOf = (input: unknown): string => {
@@ -68,6 +80,9 @@ function boot(build = '1.1.0+abc1234'): Worker {
   };
   let skipped = false;
   let writesFail = false;
+  const shown: [string, Record<string, unknown>][] = [];
+  const windows: FakeWindow[] = [];
+  const opened: string[] = [];
 
   const open = (name: string) => {
     let store = stores.get(name);
@@ -125,7 +140,36 @@ function boot(build = '1.1.0+abc1234'): Worker {
         skipped = true;
         return Promise.resolve();
       },
-      clients: { claim: () => Promise.resolve() },
+      registration: {
+        showNotification: (title: string, options: Record<string, unknown>) => {
+          shown.push([title, options]);
+          return Promise.resolve();
+        },
+      },
+      clients: {
+        claim: () => Promise.resolve(),
+        matchAll: () =>
+          Promise.resolve(
+            windows.map((win) => ({
+              url: win.url,
+              focus: () => {
+                win.focused = true;
+                return Promise.resolve({
+                  url: win.url,
+                  navigate: (target: string) => {
+                    if (win.refusesNavigate) return Promise.reject(new TypeError('uncontrolled'));
+                    win.navigatedTo = target;
+                    return Promise.resolve();
+                  },
+                });
+              },
+            })),
+          ),
+        openWindow: (target: string) => {
+          opened.push(target);
+          return Promise.resolve(null);
+        },
+      },
     },
   };
   vm.runInNewContext(SOURCE, context);
@@ -141,6 +185,9 @@ function boot(build = '1.1.0+abc1234'): Worker {
       writesFail = true;
     },
     skipWaitingCalled: () => skipped,
+    shown,
+    windows,
+    opened,
   };
 }
 
@@ -292,5 +339,118 @@ describe('sw.js', () => {
     worker.stores.set(CACHE, new Map());
     await lifecycle(worker, 'activate');
     expect([...worker.stores.keys()].sort()).toEqual([CACHE, 'someone-else'].sort());
+  });
+});
+
+/** Dispatches a push carrying `payload` (or no data at all) and waits on it. */
+async function push(worker: Worker, payload: unknown): Promise<void> {
+  let pending: Promise<unknown> = Promise.resolve();
+  const data =
+    payload === undefined
+      ? null
+      : {
+          json: () => {
+            if (typeof payload === 'string') return JSON.parse(payload) as unknown;
+            return payload;
+          },
+        };
+  worker.handlers.get('push')?.({
+    data,
+    waitUntil: (value: Promise<unknown>) => {
+      pending = value;
+    },
+  });
+  await pending;
+}
+
+async function click(worker: Worker, url: unknown): Promise<{ closed: boolean }> {
+  const state = { closed: false };
+  let pending: Promise<unknown> = Promise.resolve();
+  worker.handlers.get('notificationclick')?.({
+    notification: {
+      data: { url },
+      close: () => {
+        state.closed = true;
+      },
+    },
+    waitUntil: (value: Promise<unknown>) => {
+      pending = value;
+    },
+  });
+  await pending;
+  return state;
+}
+
+describe('sw.js notifications', () => {
+  let worker: Worker;
+
+  beforeEach(() => {
+    worker = boot();
+  });
+
+  it('shows the digest the server sent', async () => {
+    await push(worker, { title: 'Dev News', body: '3 new items', url: '/feed', tag: 'digest' });
+    expect(worker.shown).toEqual([
+      ['Dev News', { body: '3 new items', tag: 'digest', icon: '/icons/icon-192.png', data: { url: '/feed' } }],
+    ]);
+  });
+
+  it.each([
+    ['no data at all', undefined],
+    ['data that is not JSON', '{not json'],
+    ['JSON of the wrong shape', [1, 2, 3]],
+  ])('still shows something for %s, as userVisibleOnly promises', async (_label, payload) => {
+    await push(worker, payload);
+    expect(worker.shown).toHaveLength(1);
+    const [title, options] = worker.shown[0];
+    expect(title).toBe('Dev News');
+    expect(options.data).toEqual({ url: '/feed' });
+  });
+
+  it.each([
+    ['another origin', 'https://phish.example/login'],
+    ['a protocol-relative URL', '//phish.example/login'],
+    ['a javascript: URL', 'javascript:alert(1)'],
+    ['a non-string', { href: '/x' }],
+  ])('never lets a payload point a tap at %s', async (_label, url) => {
+    await push(worker, { body: 'x', url });
+    expect(worker.shown[0][1].data).toEqual({ url: '/feed' });
+  });
+
+  it('keeps a same-origin path with its query', async () => {
+    await push(worker, { body: 'x', url: '/feed?read_state=unread' });
+    expect(worker.shown[0][1].data).toEqual({ url: '/feed?read_state=unread' });
+  });
+
+  it('opens the app on a tap when no window is open', async () => {
+    const state = await click(worker, '/feed');
+    expect(state.closed).toBe(true);
+    expect(worker.opened).toEqual([`${ORIGIN}/feed`]);
+  });
+
+  it('focuses an open window and takes it to the feed instead of opening another', async () => {
+    worker.windows.push({ url: `${ORIGIN}/settings`, focused: false, navigatedTo: null });
+    await click(worker, '/feed');
+    expect(worker.opened).toEqual([]);
+    expect(worker.windows[0].focused).toBe(true);
+    expect(worker.windows[0].navigatedTo).toBe(`${ORIGIN}/feed`);
+  });
+
+  it('settles for focus when the window refuses to navigate', async () => {
+    worker.windows.push({ url: `${ORIGIN}/settings`, focused: false, navigatedTo: null, refusesNavigate: true });
+    await expect(click(worker, '/feed')).resolves.toEqual({ closed: true });
+    expect(worker.windows[0].focused).toBe(true);
+  });
+
+  it('ignores windows on other origins', async () => {
+    worker.windows.push({ url: 'https://elsewhere.example/', focused: false, navigatedTo: null });
+    await click(worker, '/feed');
+    expect(worker.windows[0].focused).toBe(false);
+    expect(worker.opened).toEqual([`${ORIGIN}/feed`]);
+  });
+
+  it('re-checks the origin on a tap, whatever the notification carried', async () => {
+    await click(worker, 'https://phish.example/');
+    expect(worker.opened).toEqual([`${ORIGIN}/feed`]);
   });
 });

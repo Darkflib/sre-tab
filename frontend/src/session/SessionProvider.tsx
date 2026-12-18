@@ -3,6 +3,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { ApiError, onUnauthorised } from '../api/client';
 import { deleteAccount, fetchMe, logout, patchPreferences } from '../api/endpoints';
 import type { Preferences, PreferencesPatch, User } from '../api/types';
+import { releasePushSubscription } from '../pwa/push';
 
 export type SessionStatus = 'loading' | 'authenticated' | 'anonymous' | 'error';
 
@@ -103,6 +104,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Before logout: the server half of this needs the session.
+    await releasePushSubscription();
     await logout();
     setUser(null);
     setPreferences(null);

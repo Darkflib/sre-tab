@@ -587,3 +587,58 @@ class Bookmark(Base):
     )
 
     item: Mapped[FeedItem] = relationship(lazy="raise")
+
+
+#: Bound on a push endpoint URL. Push services hand out URLs of a few
+#: hundred characters; this is the same ceiling ``avatar_url`` uses, and
+#: the API validates against it so an over-long one is a 422, not a 500.
+MAX_PUSH_ENDPOINT_LENGTH = 2048
+
+
+class PushSubscription(Base):
+    """One browser's Web Push subscription, as ``PushManager.subscribe``
+    returned it.
+
+    The endpoint identifies a device-and-browser, not a person, so it is
+    unique on its own: a phone signed in as somebody else subscribes the
+    same endpoint again, and the row moves to them rather than duplicating
+    (``app.services.push.subscribe``). ``p256dh`` and ``auth`` are the
+    browser's public key and auth secret for RFC 8291 encryption: secrets
+    in the sense that they let a holder of the endpoint send to it, which
+    is why the API never returns them.
+    """
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    endpoint: Mapped[str] = mapped_column(
+        String(MAX_PUSH_ENDPOINT_LENGTH), unique=True, nullable=False
+    )
+    p256dh: Mapped[str] = mapped_column(String(128), nullable=False)
+    auth: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserPushState(Base):
+    """Where a person's digest notifications have got to.
+
+    ``watermark_at`` is the ``fetched_at`` of the newest item the last
+    digest counted: the next one counts only items fetched after it, so a
+    digest never repeats an item. It starts at the moment of the first
+    subscription, so turning notifications on does not announce the whole
+    retained window. ``last_sent_at`` is what the rate cap reads.
+    """
+
+    __tablename__ = "user_push_state"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    watermark_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

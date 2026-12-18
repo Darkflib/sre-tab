@@ -113,8 +113,18 @@ Safari on iOS installs it from Share → Add to Home Screen.
   cookie jar, separate from Safari's. You sign in to GitHub again the first
   time, and again whenever the session expires (`SESSION_TTL_DAYS`, 14 by
   default).
+- **Notifications.** Settings → Notifications turns Web Push on or off for
+  the device in hand (`src/pwa/push.ts`, `src/routes/NotificationsSection.tsx`).
+  What arrives is the server's digest, at most every few hours, never one
+  per item; see [deploy/README.md](../deploy/README.md#web-push) for turning
+  it on server-side. `sw.js` shows each push and, on a tap, opens only a
+  path on this origin. On iOS it works only in the installed app, which the
+  screen says rather than calling the browser unsupported. The subscription
+  is re-sent once per sign-in, so the server's copy follows the browser and
+  the device follows whoever is signed in on it. Signing out lets it go, so
+  a device nobody is signed in on receives nobody's digest.
 - **Checks.** `src/pwa/*.test.ts` hold the manifest, icons, and the
-  worker's routing rules. `npm run check:pwa` builds nothing itself: run it
+  worker's routing and notification rules. `npm run check:pwa` builds nothing itself: run it
   after `npm run build`. It serves `dist/` the way the Caddyfile does and
   asks Chromium what it makes of the manifest, the icons, and the worker,
   online and offline. It does not use `Page.getInstallabilityErrors`, which

@@ -481,6 +481,21 @@ def _cmd_export_public(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_generate_vapid_key(args: argparse.Namespace) -> int:
+    from app.push import vapid  # imported here: no other command needs it
+
+    private_key = vapid.generate_private_key()
+    # The key alone on stdout, so it can be piped straight into a secret
+    # store without passing through a file or a terminal's scrollback.
+    print(private_key)
+    print(
+        f"VAPID public key (derived; never configured): "
+        f"{vapid.public_key(vapid.load(private_key))}",
+        file=sys.stderr,
+    )
+    return 0
+
+
 # --- parser -------------------------------------------------------------
 
 
@@ -726,6 +741,21 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     prune.set_defaults(handler=_cmd_sessions_prune)
+
+    commands.add_parser(
+        "generate-vapid-key",
+        help="Print a new Web Push (VAPID) private key for VAPID_PRIVATE_KEY.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "The key goes to stdout and nothing else does, so it can be piped into a\n"
+            "secret store:\n"
+            "\n"
+            "  sre-tab generate-vapid-key | podman secret create sretab_vapid_private_key -\n"
+            "\n"
+            "Touches no database. Replacing a key in use strands every existing\n"
+            "subscription: each device has to turn notifications on again."
+        ),
+    ).set_defaults(handler=_cmd_generate_vapid_key)
 
     return parser
 

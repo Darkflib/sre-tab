@@ -9,6 +9,7 @@ from __future__ import annotations
 import secrets
 from functools import lru_cache
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -77,6 +78,25 @@ class Settings(BaseSettings):
     source_fetch_max_redirects: int = Field(default=3, ge=0)
     source_fetch_user_agent: str = "DevNewsDashboard/0.1 (self-hosted feed aggregator)"
 
+    # --- Web Push -------------------------------------------------------
+    # The VAPID private key: a P-256 key as base64url, the raw 32-byte form
+    # or DER, which is what `sre-tab generate-vapid-key` prints. Empty
+    # leaves push off: the settings screen says so and the digest job is
+    # never scheduled. The public half is derived from it, never set
+    # separately, so the two cannot disagree. Rotating it strands every
+    # existing subscription — push services refuse a key the subscription
+    # was not made with, and the sender deletes a subscription on that
+    # refusal, so each device has to turn notifications on again.
+    vapid_private_key: SecretStr = SecretStr("")
+    # The VAPID `sub` claim: how a push service reaches the operator about
+    # abuse. A `mailto:` address or a bare `https://host`; empty means the
+    # https host of APP_BASE_URL, with any port or path dropped.
+    vapid_subject: str = ""
+    # The least time between two digest notifications to one person. A
+    # digest says how many new items match their feed; it never sends one
+    # per item, so this is the whole of the noise control.
+    push_digest_interval_minutes: int = Field(default=240, ge=15)
+
     # --- Logging --------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -87,6 +107,26 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [int(part) for part in value.split(",") if part.strip()]
         return value
+
+    @property
+    def push_enabled(self) -> bool:
+        return bool(self.vapid_private_key.get_secret_value())
+
+    @property
+    def vapid_claim_subject(self) -> str:
+        """VAPID_SUBJECT, else ``https://<host>`` from APP_BASE_URL.
+
+        py-vapid takes only ``mailto:`` or a bare https origin with no port,
+        path, or trailing slash, so APP_BASE_URL is reduced to its host.
+        Empty when it is not https: there is then no usable default, and
+        push stays off until VAPID_SUBJECT is set.
+        """
+        if self.vapid_subject:
+            return self.vapid_subject.strip()
+        base = urlsplit(self.app_base_url)
+        if base.scheme != "https" or not base.hostname:
+            return ""
+        return f"https://{base.hostname}"
 
 
 @lru_cache

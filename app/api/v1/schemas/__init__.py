@@ -3,8 +3,8 @@
 Phase 1 agents import from these modules and never edit them; a schema
 gap is escalated. The auth endpoints have no module here deliberately —
 they carry no JSON bodies (redirects and a 204), so there is nothing to
-freeze. ``tokens`` is the exception to the shape rather than to the
-rule: it is a *new* module for a surface that did not exist in v1, added
+freeze. ``tokens`` and ``push`` are the exception to the shape rather than to the
+rule: each is a *new* module for a surface that did not exist in v1, added
 whole rather than patched into an existing one, so nothing anybody
 compiles against has changed meaning.
 
@@ -18,6 +18,7 @@ from app.api.v1.schemas.feed import FeedItemOut, FeedPage, FeedSourceRef
 from app.api.v1.schemas.health import HealthResponse, ProbeStatus
 from app.api.v1.schemas.items import ReadStateOut, ReadStateUpdate
 from app.api.v1.schemas.me import MeResponse, PreferencesOut, PreferencesPatch, UserOut
+from app.api.v1.schemas.push import PushKeys, PushStatus, PushSubscriptionIn, PushTestResult
 from app.api.v1.schemas.sources import SourceOut, SourcesResponse, TopicOut
 from app.api.v1.schemas.tokens import (
     ApiTokenCreate,
@@ -42,6 +43,10 @@ __all__ = [
     "PreferencesOut",
     "PreferencesPatch",
     "ProbeStatus",
+    "PushKeys",
+    "PushStatus",
+    "PushSubscriptionIn",
+    "PushTestResult",
     "ReadStateOut",
     "ReadStateUpdate",
     "SourceOut",

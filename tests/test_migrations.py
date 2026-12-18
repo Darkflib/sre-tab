@@ -45,6 +45,9 @@ URL_MUTES = "a6d3f0c81b27"
 #: ``user_preference_languages``, named for the same reason.
 ITEM_LANGUAGE = "b9e4d2c7a310"
 
+#: The revision that added the Web Push tables.
+PUSH_SUBSCRIPTIONS = "b86514c06c85"
+
 ENTITY_TABLES = {
     "users",
     "sessions",
@@ -67,6 +70,9 @@ ENTITY_TABLES = {
     "user_muted_terms",
     # Languages a user reads.
     "user_preference_languages",
+    # Web Push: one row per subscribed browser, one per person's digest.
+    "push_subscriptions",
+    "user_push_state",
 }
 
 
@@ -391,3 +397,50 @@ def test_item_language_round_trips_a_populated_database(
     with migrate_engine.begin() as connection:
         connection.execute(text("DELETE FROM users"))
     assert _count(migrate_engine, "user_preference_languages") == 0
+
+
+def test_the_push_tables_round_trip_and_cascade_with_their_owner(
+    alembic_config: Config, migrate_engine: Engine
+) -> None:
+    """Stepped over on its own, against a populated database: the upgrade
+    adds the push tables without touching anything older, the endpoint is
+    unique across people, both tables go when their owner does, and the
+    downgrade leaves the rest of the schema as it found it."""
+    command.upgrade(alembic_config, ITEM_LANGUAGE)
+    _seed(migrate_engine)
+    before = _tables(migrate_engine)
+
+    command.upgrade(alembic_config, PUSH_SUBSCRIPTIONS)
+    assert _tables(migrate_engine) == before | {"push_subscriptions", "user_push_state"}
+    with migrate_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, github_id, github_login) VALUES (2, 1, 'other')")
+        )
+        connection.execute(
+            text(
+                "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) "
+                "VALUES (1, 'https://fcm.googleapis.com/fcm/send/a', 'k', 's')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO user_push_state (user_id, watermark_at) "
+                "VALUES (1, '2026-12-17 00:00:00+00:00')"
+            )
+        )
+    with pytest.raises(IntegrityError), migrate_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) "
+                "VALUES (2, 'https://fcm.googleapis.com/fcm/send/a', 'k', 's')"
+            )
+        )
+
+    with migrate_engine.begin() as connection:
+        connection.execute(text("DELETE FROM users WHERE id = 1"))
+    assert _count(migrate_engine, "push_subscriptions") == 0
+    assert _count(migrate_engine, "user_push_state") == 0
+
+    command.downgrade(alembic_config, ITEM_LANGUAGE)
+    assert _tables(migrate_engine) == before
+    assert _count(migrate_engine, "users") == 1
