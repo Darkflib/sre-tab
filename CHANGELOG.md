@@ -622,6 +622,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and owner it was read as, and skips it if not. The window left is one
   query to one POST, not the whole digest.
 
+- **A different account signing in after a session expired no longer
+  inherits the previous account's notifications on a failed sync.** The
+  browser now remembers, locally, which account its subscription was last
+  stored for. A sync that fails for that same account keeps the
+  subscription, so a transient error does not silently turn notifications
+  off; one that fails for a different or unknown account lets the browser
+  subscription go, so the previous account's digest stops arriving and the
+  server deletes the row at its next send.
+
 - **Refresh no longer undoes a change still being saved.** Marking a card
   read or bookmarking it and then pressing Refresh (or `r`) straight away
   could fetch the list before the server held the change, and show the

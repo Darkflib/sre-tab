@@ -30,3 +30,11 @@ export function writeStoredValue(key: string, value: string): void {
     // Private browsing or a storage quota. The value is a convenience.
   }
 }
+
+export function removeStoredValue(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // As above: a missing value reads the same as one never written.
+  }
+}

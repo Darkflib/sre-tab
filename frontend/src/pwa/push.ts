@@ -1,5 +1,6 @@
 import { deletePushSubscription, savePushSubscription } from '../api/endpoints';
 import type { PushSubscriptionIn } from '../api/types';
+import { readStoredValue, removeStoredValue, writeStoredValue } from '../lib/storage';
 
 /**
  * The browser half of Web Push. The server half is app/push/; what is sent
@@ -15,8 +16,25 @@ import type { PushSubscriptionIn } from '../api/types';
  *   subscribing again with the new key throws until the old one is dropped.
  * - The subscription belongs to the browser, not the session. Signing in as
  *   someone else on the same device moves it to them on the next sync, which
- *   the server handles by endpoint (app/services/push.py).
+ *   the server handles by endpoint (app/services/push.py). If that sync
+ *   fails, the server row is still the previous account's, so the browser
+ *   lets go of it: see `syncPushSubscription`.
  */
+
+/**
+ * Which account this browser's subscription was last stored for, by user
+ * id. A hint, not a record: storage can be blocked or cleared, and both
+ * read as "unknown", which is handled as the cautious case.
+ */
+export const PUSH_OWNER_STORAGE_KEY = 'dnd.push-owner';
+
+function rememberOwner(ownerId: number): void {
+  writeStoredValue(PUSH_OWNER_STORAGE_KEY, String(ownerId));
+}
+
+function forgetOwner(): void {
+  removeStoredValue(PUSH_OWNER_STORAGE_KEY);
+}
 
 export type PushSupport = 'supported' | 'install-first' | 'unsupported';
 
@@ -97,7 +115,7 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return reg ? reg.pushManager.getSubscription() : null;
 }
 
-export async function enablePush(publicKey: string): Promise<void> {
+export async function enablePush(publicKey: string, ownerId: number): Promise<void> {
   const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
   if (permission !== 'granted') throw new PushPermissionError(permission);
   const reg = await registration();
@@ -113,6 +131,7 @@ export async function enablePush(publicKey: string): Promise<void> {
   subscription ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   try {
     await savePushSubscription(subscriptionBody(subscription));
+    rememberOwner(ownerId);
   } catch (error) {
     // The settings screen reads "on" from the browser's subscription, so one
     // the server never stored would show as on while nothing can arrive.
@@ -128,6 +147,7 @@ export async function enablePush(publicKey: string): Promise<void> {
 
 export async function disablePush(): Promise<void> {
   const subscription = await currentSubscription();
+  forgetOwner();
   if (!subscription) return;
   const { endpoint } = subscription;
   // Browser first: once it has let go, nothing can arrive, whatever the
@@ -144,6 +164,7 @@ export async function disablePush(): Promise<void> {
  * it. Never throws: signing out must not depend on a push service.
  */
 export async function releasePushSubscription(): Promise<void> {
+  forgetOwner();
   let subscription: PushSubscription | null;
   try {
     subscription = await currentSubscription();
@@ -171,12 +192,33 @@ export async function releasePushSubscription(): Promise<void> {
  * follows a browser-side refresh of it and follows the device to whoever
  * is signed in. Silent: it is upkeep, and the settings screen is where a
  * failure is worth showing.
+ *
+ * A failure means different things depending on whose subscription it is.
+ * For the account it was stored for, the server row is still theirs and
+ * still right, so a transient failure keeps it: letting go would silently
+ * turn notifications off. For anyone else — a session expired without a
+ * sign-out, and a different account signed in on this device — the row
+ * still belongs to the previous account, whose digest would keep arriving
+ * here. The new account cannot delete another's row, but this browser can
+ * stop accepting it: the push service then answers 410 and the server
+ * deletes the row at its next send. An unknown owner is treated as a
+ * handover, because the cost of being wrong that way is a switch to turn
+ * back on, and the cost the other way is someone else's feed.
  */
-export async function syncPushSubscription(): Promise<void> {
+export async function syncPushSubscription(userId: number): Promise<void> {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const subscription = await currentSubscription();
-    if (subscription) await savePushSubscription(subscriptionBody(subscription));
+    if (!subscription) return;
+    const handover = readStoredValue(PUSH_OWNER_STORAGE_KEY) !== String(userId);
+    try {
+      await savePushSubscription(subscriptionBody(subscription));
+      rememberOwner(userId);
+    } catch {
+      if (!handover) return;
+      forgetOwner();
+      await subscription.unsubscribe();
+    }
   } catch {
     // Upkeep only; see above.
   }

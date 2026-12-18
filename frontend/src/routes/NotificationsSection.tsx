@@ -30,7 +30,7 @@ export interface NotificationsDeps {
   support: () => PushSupport;
   permission: () => NotificationPermission;
   isSubscribed: () => Promise<boolean>;
-  enable: (publicKey: string) => Promise<void>;
+  enable: (publicKey: string, ownerId: number) => Promise<void>;
   disable: () => Promise<void>;
   fetchStatus: (signal?: AbortSignal) => Promise<PushStatus>;
   sendTest: () => Promise<PushTestResult>;
@@ -82,7 +82,7 @@ export function describeTest(result: PushTestResult): string {
   return parts.join(' ') || 'No device is subscribed.';
 }
 
-export function NotificationsSection({ deps = browserDeps }: { deps?: NotificationsDeps }) {
+export function NotificationsSection({ ownerId, deps = browserDeps }: { ownerId: number; deps?: NotificationsDeps }) {
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
   const [subscribed, setSubscribed] = useState<boolean | null>(null);
@@ -131,7 +131,7 @@ export function NotificationsSection({ deps = browserDeps }: { deps?: Notificati
     if (!status?.public_key) return;
     const key = status.public_key;
     void act(async () => {
-      await deps.enable(key);
+      await deps.enable(key, ownerId);
       return 'Notifications are on for this device.';
     });
   };
