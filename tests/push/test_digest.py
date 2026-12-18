@@ -306,3 +306,119 @@ def test_a_gone_reply_deletes_only_the_subscription_it_was_sent_to(
     db_session.commit()
 
     assert db_session.get(PushSubscription, sub_id) is not None
+
+
+class _MovesTheEndpoint:
+    """A read gate that, as it is released, lets the device sign in as
+    somebody else: exactly the window between the digest's read and its
+    sends, with the read's session already closed."""
+
+    def __init__(self, engine: Engine, device: Browser, new_owner: User) -> None:
+        self._factory = build_session_factory(engine)
+        self._device = device
+        self._new_owner = new_owner
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, *exc: object) -> None:
+        with self._factory() as db:
+            new_owner = db.get(User, self._new_owner.id)
+            assert new_owner is not None
+            push.subscribe(
+                db,
+                new_owner,
+                endpoint=self._device.endpoint,
+                p256dh=self._device.p256dh,
+                auth=self._device.auth,
+                now=BASE_TIME,
+            )
+            db.commit()
+
+
+@pytest.fixture
+def someone_else(db_session: Session) -> User:
+    user = User(github_id=777, github_login="someone-else")
+    db_session.add(user)
+    db_session.commit()
+    return user
+
+
+@respx.mock
+def test_a_device_that_changed_hands_mid_digest_is_not_sent_the_old_owners_digest(
+    digest: DigestService,
+    engine: Engine,
+    browser: Browser,
+    add_item: AddItem,
+    db_session: Session,
+    test_user: User,
+    someone_else: User,
+) -> None:
+    add_item("Only for test_user", fetched_at=BASE_TIME + timedelta(minutes=1))
+    route = respx.post(browser.endpoint).mock(return_value=httpx.Response(201))
+
+    report = digest.run(
+        now=BASE_TIME + timedelta(minutes=5),
+        read_gate=_MovesTheEndpoint(engine, browser, someone_else),
+    )
+
+    assert not route.called, "the previous owner's digest went to the new owner's device"
+    assert report.notified == 0
+    # Nothing was delivered, so the items wait for test_user's next device.
+    state = _state(db_session, test_user)
+    assert state.last_sent_at is None
+    # And the row is the new owner's, untouched by an outcome it never had.
+    db_session.expire_all()
+    [row] = db_session.scalars(select(PushSubscription)).all()
+    assert row.user_id == someone_else.id
+
+
+@respx.mock
+def test_a_moved_device_costs_the_owner_only_that_device(
+    digest: DigestService,
+    engine: Engine,
+    browser: Browser,
+    add_item: AddItem,
+    db_session: Session,
+    test_user: User,
+    someone_else: User,
+    make_browser: Callable[..., Browser],
+) -> None:
+    kept = make_browser()
+    push.subscribe(
+        db_session,
+        test_user,
+        endpoint=kept.endpoint,
+        p256dh=kept.p256dh,
+        auth=kept.auth,
+        now=BASE_TIME,
+    )
+    db_session.commit()
+    add_item("Anything", fetched_at=BASE_TIME + timedelta(minutes=1))
+    moved = respx.post(browser.endpoint).mock(return_value=httpx.Response(201))
+    stayed = respx.post(kept.endpoint).mock(return_value=httpx.Response(201))
+
+    report = digest.run(
+        now=BASE_TIME + timedelta(minutes=5),
+        read_gate=_MovesTheEndpoint(engine, browser, someone_else),
+    )
+
+    assert report.notified == 1
+    assert stayed.call_count == 1
+    assert not moved.called
+
+
+def test_still_bound_needs_all_three_of_id_endpoint_and_owner(
+    db_session: Session, test_user: User, someone_else: User, browser: Browser
+) -> None:
+    [(sub_id, target)] = push.targets_for(db_session, test_user.id).items()
+
+    def bound(user_id: int, subscription_id: int, endpoint: str) -> bool:
+        return push.still_bound(
+            db_session, user_id=user_id, subscription_id=subscription_id, endpoint=endpoint
+        )
+
+    assert bound(test_user.id, sub_id, target.endpoint)
+    assert not bound(someone_else.id, sub_id, target.endpoint)
+    assert not bound(test_user.id, sub_id + 1, target.endpoint)
+    assert not bound(test_user.id, sub_id, target.endpoint + "-other")

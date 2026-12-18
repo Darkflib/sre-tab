@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import PushSubscription, User, UserPushState
@@ -64,6 +64,30 @@ def subscription_count(db: Session, user_id: int) -> int:
 def targets_for(db: Session, user_id: int) -> dict[int, Target]:
     rows = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id)).all()
     return {row.id: Target(endpoint=row.endpoint, p256dh=row.p256dh, auth=row.auth) for row in rows}
+
+
+def still_bound(db: Session, *, user_id: int, subscription_id: int, endpoint: str) -> bool:
+    """Whether the row read as ``(subscription_id, endpoint)`` for
+    ``user_id`` is still exactly that.
+
+    The digest reads its targets and then sends with no session open, and
+    in between the endpoint can move: the device signs in as somebody else
+    and :func:`subscribe` re-points the row. A send bound to what was read
+    would then put the previous owner's digest on the new owner's device.
+    The triple, not the id alone, for the reason :func:`record_outcomes`
+    gives.
+    """
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    PushSubscription.id == subscription_id,
+                    PushSubscription.endpoint == endpoint,
+                    PushSubscription.user_id == user_id,
+                )
+            )
+        )
+    )
 
 
 def record_outcomes(
