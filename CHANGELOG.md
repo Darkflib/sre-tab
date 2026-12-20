@@ -622,6 +622,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and owner it was read as, and skips it if not. The window left is one
   query to one POST, not the whole digest.
 
+- **A test notification skips a device that changed hands, as the digest
+  does.** `POST /me/push/test` read the caller's subscriptions and then
+  sent to each, so a device that signed in as somebody else in between got
+  the caller's test. It now makes the same per-send ownership check, on the
+  request's own session; a skipped device appears in none of the counts,
+  because it is no longer the caller's.
+
 - **A different account signing in after a session expired no longer
   inherits the previous account's notifications on a failed sync.** The
   browser now remembers, locally, which account its subscription was last

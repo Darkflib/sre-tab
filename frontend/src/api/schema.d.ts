@@ -202,6 +202,10 @@ export interface paths {
         /**
          * Send Test
          * @description Send a notification to every one of the caller's subscriptions now.
+         *
+         *     A device that moved to another account after the targets were read is
+         *     skipped, as in the digest, and is in none of the counts: it is no longer
+         *     the caller's.
          */
         post: operations["send_test_api_v1_me_push_test_post"];
         delete?: never;

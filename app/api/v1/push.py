@@ -23,7 +23,7 @@ from app.db.models import MAX_PUSH_ENDPOINT_LENGTH
 from app.db.session import get_db
 from app.push import vapid as vapid_keys
 from app.push.digest import FEED_PATH, configured_vapid, deliver
-from app.push.sender import Outcome, build_client
+from app.push.sender import Outcome, Target, build_client
 from app.services import push
 from app.settings import Settings
 
@@ -121,7 +121,12 @@ def unsubscribe(
 def send_test(
     request: Request, user: CurrentUser, db: Annotated[Session, Depends(get_db)]
 ) -> PushTestResult:
-    """Send a notification to every one of the caller's subscriptions now."""
+    """Send a notification to every one of the caller's subscriptions now.
+
+    A device that moved to another account after the targets were read is
+    skipped, as in the digest, and is in none of the counts: it is no longer
+    the caller's.
+    """
     settings = _settings(request)
     vapid = configured_vapid(settings)
     if vapid is None:
@@ -137,8 +142,24 @@ def send_test(
         "url": FEED_PATH,
         "tag": "test",
     }
+
+    def still_bound(sub_id: int, target: Target) -> bool:
+        # The request's own session: a route never opens one (AGENTS.md).
+        # Each check is its own statement, so at READ COMMITTED it sees a
+        # move another request committed after targets_for read.
+        return push.still_bound(
+            db, user_id=user.id, subscription_id=sub_id, endpoint=target.endpoint
+        )
+
     with build_client() as client:
-        outcomes = deliver(client, vapid, targets, message, subject=settings.vapid_claim_subject)
+        outcomes = deliver(
+            client,
+            vapid,
+            targets,
+            message,
+            subject=settings.vapid_claim_subject,
+            still_bound=still_bound,
+        )
     push.record_outcomes(db, outcomes, targets, now=datetime.now(UTC))
     db.commit()
     result = PushTestResult(
