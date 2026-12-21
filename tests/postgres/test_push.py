@@ -172,3 +172,33 @@ def test_two_first_subscriptions_for_one_person_keep_the_first_clock(
         state = check.get(UserPushState, person)
         assert state is not None
         assert state.watermark_at == BASE
+
+
+def test_a_session_already_in_a_transaction_sees_a_move_committed_after_its_read(
+    pg_session_factory: sessionmaker[Session],
+) -> None:
+    """``POST /me/push/test`` checks ownership on the request's own session,
+    which has been in a transaction since its first read. The check is only
+    worth anything if, at READ COMMITTED, a later statement in that
+    transaction sees another request's committed move."""
+    first, second = _two_users(pg_session_factory)
+    endpoint = "https://fcm.googleapis.com/fcm/send/handed-over"
+    with pg_session_factory() as setup:
+        owner = setup.get(User, first)
+        assert owner is not None
+        push.subscribe(setup, owner, endpoint=endpoint, p256dh="k", auth="s", now=BASE)
+        setup.commit()
+
+    with pg_session_factory() as request:
+        [(sub_id, target)] = push.targets_for(request, first).items()
+        assert request.in_transaction()
+
+        with pg_session_factory() as other:
+            new_owner = other.get(User, second)
+            assert new_owner is not None
+            push.subscribe(other, new_owner, endpoint=endpoint, p256dh="k2", auth="s2", now=BASE)
+            other.commit()
+
+        assert not push.still_bound(
+            request, user_id=first, subscription_id=sub_id, endpoint=target.endpoint
+        )

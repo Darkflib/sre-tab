@@ -8,6 +8,7 @@ routes refuse an API token, even a full one.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -21,9 +22,12 @@ from app.api.v1 import push as push_routes
 from app.auth import api_tokens
 from app.auth.sessions import create_session
 from app.db.models import ApiTokenScope, PushSubscription, User, UserPushState
+from app.db.session import build_session_factory
 from app.main import create_app
 from app.push import vapid
+from app.push.sender import Target
 from app.security.csrf import generate_csrf_token
+from app.services import push as push_service
 from app.settings import Settings
 from tests.push.conftest import FCM, VAPID_PRIVATE_KEY, Browser
 
@@ -291,3 +295,49 @@ def test_test_notifications_are_throttled(
     ]
 
     assert statuses == [200, 200, 200, 429]
+
+
+@respx.mock
+def test_a_test_notification_skips_a_device_that_changed_hands_after_the_read(
+    signed: Signed,
+    make_browser: Callable[..., Browser],
+    engine: Engine,
+    db_session: Session,
+    test_user: User,
+    other_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The window the digest closes, in the one other place that sends: the
+    device signs in as somebody else between the route's read and its POST."""
+    kept, moved = make_browser(), make_browser()
+    signed.subscribe(kept.subscription_json())
+    signed.subscribe(moved.subscription_json())
+    kept_route = respx.post(kept.endpoint).mock(return_value=httpx.Response(201))
+    moved_route = respx.post(moved.endpoint).mock(return_value=httpx.Response(201))
+    real_targets_for = push_service.targets_for
+
+    def read_then_move(db: Session, user_id: int) -> dict[int, Target]:
+        targets = real_targets_for(db, user_id)
+        with build_session_factory(engine)() as other:
+            new_owner = other.get(User, other_user.id)
+            assert new_owner is not None
+            push_service.subscribe(
+                other,
+                new_owner,
+                endpoint=moved.endpoint,
+                p256dh=moved.p256dh,
+                auth=moved.auth,
+                now=datetime.now(UTC),
+            )
+            other.commit()
+        return targets
+
+    monkeypatch.setattr(push_service, "targets_for", read_then_move)
+
+    response = signed.client.post(f"{PUSH}/test", headers=signed.headers)
+
+    assert response.status_code == 200, response.text
+    assert not moved_route.called, "the caller's test went to a device someone else now holds"
+    assert kept_route.call_count == 1
+    assert response.json() == {"delivered": 1, "removed": 0, "failed": 0}
+    assert _endpoints(db_session) == {kept.endpoint: test_user.id, moved.endpoint: other_user.id}

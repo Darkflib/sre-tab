@@ -614,23 +614,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **A digest can no longer reach a device that changed hands mid-send.**
-  The digest reads a person's subscriptions and then sends with no session
-  open; if the device signed in as somebody else in between, the previous
-  owner's count and newest title went to the new owner's device. Each send
-  now first checks that the subscription is still the same id, endpoint,
-  and owner it was read as, and skips it if not. The window left is one
-  query to one POST, not the whole digest.
-
-- **A different account signing in after a session expired no longer
-  inherits the previous account's notifications on a failed sync.** The
-  browser now remembers, locally, which account its subscription was last
-  stored for. A sync that fails for that same account keeps the
-  subscription, so a transient error does not silently turn notifications
-  off; one that fails for a different or unknown account lets the browser
-  subscription go, so the previous account's digest stops arriving and the
-  server deletes the row at its next send.
-
 - **Two first subscriptions for one person at once no longer 500.** The
   settings button and the sign-in sync, or two devices turned on together,
   could both read "no row" and both insert, and the loser failed on the
@@ -754,6 +737,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stops the installer removing a stale drop-in.
 
 ### Security
+
+- **A digest can no longer reach a device that changed hands mid-send.**
+  The digest reads a person's subscriptions and then sends with no session
+  open; if the device signed in as somebody else in between, the previous
+  owner's count and newest title went to the new owner's device. Each send
+  now first checks that the subscription is still the same id, endpoint,
+  and owner it was read as, and skips it if not. The window left is one
+  query to one POST, not the whole digest.
+
+- **A test notification skips a device that changed hands, as the digest
+  does.** `POST /me/push/test` read the caller's subscriptions and then
+  sent to each, so a device that signed in as somebody else in between got
+  the caller's test. It now makes the same per-send ownership check, on the
+  request's own session; a skipped device appears in none of the counts,
+  because it is no longer the caller's.
+
+- **A different account signing in after a session expired no longer
+  inherits the previous account's notifications on a failed sync.** The
+  browser now remembers, locally, which account its subscription was last
+  stored for. A sync that fails for that same account keeps the
+  subscription, so a transient error does not silently turn notifications
+  off; one that fails for a different or unknown account lets the browser
+  subscription go, so the previous account's digest stops arriving and the
+  server deletes the row at its next send.
 
 - **CI no longer restores dependency caches or keeps the job token on
   disk.** `ci.yml` publishes from tag and main pushes, and a cache one run
