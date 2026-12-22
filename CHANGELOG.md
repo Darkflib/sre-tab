@@ -738,6 +738,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **CI actions on their current releases, and semver 6.3.2 in the
+  frontend.** setup-uv 10.4.2, setup-node 7.2.0, cosign-installer 4.1.4,
+  and sbom-action 0.24.4, each still pinned to its full commit SHA, with
+  every pin comment now naming the exact tag. setup-uv 10.4.2 carries
+  checksums for the pinned uv 0.13.9, so the download stays verified. The
+  frontend lockfile moves `semver` 6.3.1 to 6.3.2 (GHSA-rfgr-cjwv-66j6,
+  a moderate ReDoS in range parsing, dev tooling only).
+
 - **A digest can no longer reach a device that changed hands mid-send.**
   The digest reads a person's subscriptions and then sends with no session
   open; if the device signed in as somebody else in between, the previous
