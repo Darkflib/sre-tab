@@ -1135,6 +1135,59 @@ html {
   margin: 0;
 }
 
+/* --- Feed administration --------------------------------------------- */
+
+.feeds__back {
+  margin: 0 0 0.5rem;
+}
+
+.feeds__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.feeds__title h2 {
+  margin: 0;
+}
+
+.feeds__detail {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+/* Feed URLs and error details are long and unbroken. */
+.feeds__url,
+.feeds__report {
+  overflow-wrap: anywhere;
+}
+
+.feeds__actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.feeds__form {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-bottom: 1rem;
+}
+
+.feeds__input {
+  width: 100%;
+  max-width: 36rem;
+}
+
+.feeds__report {
+  max-height: 20rem;
+  overflow-y: auto;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
 /* --- Narrow screens ------------------------------------------------- */
 
 @media (max-width: 42rem) {

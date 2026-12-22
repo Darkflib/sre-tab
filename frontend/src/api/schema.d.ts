@@ -367,10 +367,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Admin Sources
+         * @description Every source with its refresh status, and every topic.
+         */
+        get: operations["list_admin_sources_api_v1_admin_sources_get"];
+        put?: never;
+        /**
+         * Add Source
+         * @description Add a source. It is fetched on the scheduler's next pass.
+         */
+        post: operations["add_source_api_v1_admin_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sources/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Source
+         * @description Delete a source, its stored items, and readers' bookmarks of them.
+         *     Disabling it instead keeps all three.
+         */
+        delete: operations["remove_source_api_v1_admin_sources__slug__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Source
+         * @description Change the fields given and leave the rest.
+         */
+        patch: operations["update_source_api_v1_admin_sources__slug__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/opml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Opml
+         * @description Download the catalogue as OPML.
+         */
+        get: operations["export_opml_api_v1_admin_opml_get"];
+        put?: never;
+        /**
+         * Import Opml
+         * @description Add every feed in an OPML file that is not already configured.
+         */
+        post: operations["import_opml_api_v1_admin_opml_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminSourceOut */
+        AdminSourceOut: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Feed Url */
+            feed_url: string;
+            /** Website Url */
+            website_url: string;
+            /** Icon Url */
+            icon_url: string | null;
+            /** Refresh Minutes */
+            refresh_minutes: number;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Topics
+             * @description Default topic slugs for this source
+             */
+            topics: string[];
+            /** Last Fetched At */
+            last_fetched_at: string | null;
+            /** Last Success At */
+            last_success_at: string | null;
+            /**
+             * Last Error
+             * @description The latest refresh failure; null once it succeeds
+             */
+            last_error: string | null;
+            /** Consecutive Failures */
+            consecutive_failures: number;
+            /**
+             * Item Count
+             * @description Stored items, deleted with the source
+             */
+            item_count: number;
+            /**
+             * Bookmark Count
+             * @description Readers' bookmarks of those items, deleted with them
+             */
+            bookmark_count: number;
+        };
+        /** AdminSourcesResponse */
+        AdminSourcesResponse: {
+            /**
+             * Sources
+             * @description Every source, disabled ones included
+             */
+            sources: components["schemas"]["AdminSourceOut"][];
+            /**
+             * Topics
+             * @description Every topic, disabled ones included
+             */
+            topics: components["schemas"]["TopicOut"][];
+        };
         /** ApiTokenCreate */
         ApiTokenCreate: {
             /**
@@ -545,6 +674,17 @@ export interface components {
                 [key: string]: components["schemas"]["ProbeStatus"];
             };
         };
+        /** ImportedSource */
+        ImportedSource: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Feed Url */
+            feed_url: string;
+            /** Topics */
+            topics: string[];
+        };
         /**
          * Layout
          * @enum {string}
@@ -554,6 +694,28 @@ export interface components {
         MeResponse: {
             user: components["schemas"]["UserOut"];
             preferences: components["schemas"]["PreferencesOut"];
+        };
+        /** OpmlImportReport */
+        OpmlImportReport: {
+            /** Added */
+            added: components["schemas"]["ImportedSource"][];
+            /**
+             * Skipped
+             * @description Feeds already configured, as the existing source; left unchanged
+             */
+            skipped: components["schemas"]["ImportedSource"][];
+            /** Refused */
+            refused: components["schemas"]["RefusedFeed"][];
+            /**
+             * Unmatched Labels
+             * @description Folders and categories in the file that name no topic here
+             */
+            unmatched_labels: string[];
+            /**
+             * Dry Run
+             * @description True when nothing was written
+             */
+            dry_run: boolean;
         };
         /** PreferencesOut */
         PreferencesOut: {
@@ -696,6 +858,35 @@ export interface components {
             /** Read */
             read: boolean;
         };
+        /** RefusedFeed */
+        RefusedFeed: {
+            /** Name */
+            name: string;
+            /** Feed Url */
+            feed_url: string;
+            /** Reason */
+            reason: string;
+        };
+        /** SourceCreate */
+        SourceCreate: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Feed Url */
+            feed_url: string;
+            /** Website Url */
+            website_url: string;
+            /** Icon Url */
+            icon_url?: string | null;
+            /**
+             * Refresh Minutes
+             * @default 30
+             */
+            refresh_minutes: number;
+            /** Topics */
+            topics?: string[];
+        };
         /** SourceOut */
         SourceOut: {
             /** Slug */
@@ -717,6 +908,27 @@ export interface components {
              * @description Default topic slugs for this source
              */
             topics: string[];
+        };
+        /**
+         * SourcePatch
+         * @description Partial update: absent or null fields are left untouched. An empty
+         *     `icon_url` or `topics` clears it. The slug cannot be changed.
+         */
+        SourcePatch: {
+            /** Name */
+            name?: string | null;
+            /** Feed Url */
+            feed_url?: string | null;
+            /** Website Url */
+            website_url?: string | null;
+            /** Icon Url */
+            icon_url?: string | null;
+            /** Refresh Minutes */
+            refresh_minutes?: number | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Topics */
+            topics?: string[] | null;
         };
         /** SourcesResponse */
         SourcesResponse: {
@@ -1631,6 +1843,341 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_admin_sources_api_v1_admin_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSourcesResponse"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an administrator's signed-in session */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_source_api_v1_admin_sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSourceOut"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an administrator's signed-in session */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The slug or feed URL is already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_source_api_v1_admin_sources__slug__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an administrator's signed-in session */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such source */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_source_api_v1_admin_sources__slug__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourcePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSourceOut"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an administrator's signed-in session */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such source */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The slug or feed URL is already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_opml_api_v1_admin_opml_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every source as OPML 2.0 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an administrator's signed-in session */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    import_opml_api_v1_admin_opml_post: {
+        parameters: {
+            query?: {
+                /** @description Report only; write nothing */
+                dry_run?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/xml": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpmlImportReport"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not an administrator's signed-in session */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The slug or feed URL is already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The file is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a usable OPML file */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

@@ -276,7 +276,7 @@ curl --silent --header "Authorization: Bearer $SRE_TAB_TOKEN" \
 No CSRF header is needed, because there is no cookie: CSRF is enforced on
 requests carrying the session cookie, and a bearer request has none.
 
-Four things to expect, none of which is a fault:
+Five things to expect, none of which is a fault:
 
 - **A refused token is always `401 {"detail": "Not signed in"}`.** Unknown,
   malformed, revoked, expired, and "the owner is no longer on
@@ -288,6 +288,8 @@ Four things to expect, none of which is a fault:
 - **Removing an account from the allow-list kills its tokens immediately.**
   The list is consulted on every request, not only at sign-in, so revoking
   someone's access does not leave a credential behind that outlives it.
+- **Administration needs the browser.** `/api/v1/admin` answers `403` to any
+  token, an administrator's included. Use the `sre-tab` CLI from a script.
 - **Tokens cannot be managed with a token.** `/api/v1/me/tokens` requires the
   browser session and answers `403` to a bearer credential, however
   privileged. That is what makes revoking a leaked token mean something: its
@@ -424,11 +426,11 @@ not been demonstrated, which is a different thing from being tested.
   the host has been off overnight.
 - **Two of the five reviewed security findings are open by decision, not by
   oversight.** They are held open by the shape of this deployment — one
-  instance, three allow-listed operators, a catalogue only the CLI can add to
-  — and the assumption behind each is written down next to it in
+  instance, three allow-listed operators, a catalogue only administrators can
+  add to — and the assumption behind each is written down next to it in
   [ROADMAP.md](ROADMAP.md#security-findings-this-deployment-absorbs). Read
-  that section before adding an operator, a second instance, or a route that
-  accepts a feed URL.
+  that section before adding an operator or a second instance, or before
+  letting anyone but an administrator add a feed.
 
   The one finding that did *not* depend on the operator count is now closed:
   the application used to connect to PostgreSQL as the cluster superuser,

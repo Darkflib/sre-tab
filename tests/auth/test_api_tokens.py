@@ -63,6 +63,10 @@ MUTATIONS: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {
     ),
     ("PUT", "/api/v1/items/{item_id}/bookmark"): ("/api/v1/items/1/bookmark", {}),
     ("DELETE", "/api/v1/items/{item_id}/bookmark"): ("/api/v1/items/1/bookmark", {}),
+    ("POST", "/api/v1/admin/sources"): ("/api/v1/admin/sources", {"json": {}}),
+    ("PATCH", "/api/v1/admin/sources/{slug}"): ("/api/v1/admin/sources/x", {"json": {}}),
+    ("DELETE", "/api/v1/admin/sources/{slug}"): ("/api/v1/admin/sources/x", {}),
+    ("POST", "/api/v1/admin/opml"): ("/api/v1/admin/opml", {"content": b"<opml/>"}),
 }
 
 READ_ROUTES = ["/api/v1/me", "/api/v1/sources", "/api/v1/feed", "/api/v1/bookmarks"]

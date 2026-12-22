@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { ApiError } from '../api/client';
 import type { Layout, PreferencesPatch, Theme } from '../api/types';
@@ -213,6 +214,18 @@ export function SettingsPage() {
       <NotificationsSection ownerId={user.id} />
 
       <ApiTokensSection />
+
+      {user.is_admin ? (
+        <section className="settings__section" aria-labelledby="settings-admin">
+          <h2 id="settings-admin">Administration</h2>
+          <p className="settings__hint">
+            You are an administrator of this server: you choose the feeds it fetches for everyone.
+          </p>
+          <Link className="button" to="/settings/feeds">
+            Manage feeds
+          </Link>
+        </section>
+      ) : null}
 
       <AccountSection
         login={user.github_login}

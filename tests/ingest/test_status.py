@@ -245,3 +245,25 @@ def test_a_registry_without_a_factory_stays_in_process(source: Source) -> None:
         now=NOW,
     )
     assert registry.is_due(source.id, refresh_minutes=30, now=NOW + timedelta(minutes=5)) is False
+
+
+def test_reconcile_forgets_removed_and_repointed_sources() -> None:
+    """A removed source must stop counting as failing, and a corrected feed
+    URL must not sit out the back-off the broken one earned."""
+    registry = SourceStatusRegistry()
+    urls = {1: "https://a.org/feed", 2: "https://b.org/feed", 3: "https://c.org/feed"}
+    registry.reconcile(urls)
+    for source_id in urls:
+        registry.record_failure(
+            source_id=source_id,
+            slug=f"s{source_id}",
+            refresh_minutes=30,
+            error_class="X",
+            detail="",
+        )
+
+    registry.reconcile({1: urls[1], 2: "https://b.org/new"})
+
+    assert [status.source_id for status in registry.failing()] == [1]
+    assert not registry.is_due(1)
+    assert registry.is_due(2)

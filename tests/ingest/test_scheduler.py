@@ -335,17 +335,28 @@ def test_failing_sources_are_reported_without_failing_readiness(
 ) -> None:
     """One broken feed must not take the instance out of the pool.
 
-    No source row and no respx route: ``start()`` schedules an immediate
-    first tick on its own thread, and racing that thread for the same
-    source is how this test used to flake. The failure is recorded
-    directly instead, which is what readiness actually reads.
+    No respx route: ``start()`` schedules an immediate first tick on its
+    own thread, and racing that thread for the same source is how this
+    test used to flake. The failure is recorded directly instead, which
+    leaves the source backing off, so no tick fetches it. The row has to
+    exist, because a tick forgets a source that is not configured.
     """
+    with session_factory() as session:
+        source = Source(
+            slug="broken",
+            name="Broken",
+            feed_url="https://broken.example/rss",
+            website_url="https://broken.example",
+        )
+        session.add(source)
+        session.commit()
+        source_id = source.id
     enabled = ingest_settings.model_copy(update={"source_refresh_enabled": True})
     scheduler = SchedulerService(
         enabled, engine, session_factory, ingest=ingest_service, lock=SingleProcessLock()
     )
     ingest_service.status.record_failure(
-        source_id=1,
+        source_id=source_id,
         slug="broken",
         refresh_minutes=30,
         error_class="FetchError",

@@ -265,6 +265,54 @@ def test_a_never_fetched_source_is_due_immediately(
     assert [ref.id for ref in ingest_service.due_sources()] == [source.id]
 
 
+@respx.mock
+def test_a_source_that_is_disabled_stops_counting_as_failing(
+    ingest_service: IngestService, db_session: Session, source: Source, source_ref: SourceRef
+) -> None:
+    respx.get(PINNED_URL).mock(side_effect=httpx.ConnectError("down"))
+    ingest_service.due_sources(now=NOW)
+    ingest_service.refresh_source(source_ref, now=NOW)
+    assert ingest_service.due_sources(now=NOW) == []
+    assert [status.source_id for status in ingest_service.status.failing()] == [source_ref.id]
+
+    source.enabled = False
+    db_session.commit()
+    ingest_service.due_sources(now=NOW)
+    assert ingest_service.status.failing() == []
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_new_refresh_interval_applies_without_a_restart(
+    ingest_service: IngestService, db_session: Session, source: Source, failed: bool
+) -> None:
+    source.refresh_minutes = 300
+    db_session.commit()
+    if failed:
+        ingest_service.status.record_failure(
+            source_id=source.id,
+            slug=source.slug,
+            refresh_minutes=300,
+            error_class="X",
+            detail="",
+            now=NOW,
+        )
+    else:
+        ingest_service.status.record_success(
+            source_id=source.id,
+            slug=source.slug,
+            refresh_minutes=300,
+            item_count=0,
+            inserted_count=0,
+            now=NOW,
+        )
+    later = NOW + timedelta(minutes=20)
+    assert ingest_service.due_sources(now=later) == []
+
+    source.refresh_minutes = 10
+    db_session.commit()
+    assert [ref.id for ref in ingest_service.due_sources(now=later)] == [source.id]
+
+
 # --- prune --------------------------------------------------------------
 
 

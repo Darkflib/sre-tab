@@ -56,10 +56,11 @@ the feed as that user sees it, their topic and source selections, their
 bookmarks, and their reading history. It cannot change anything, cannot
 delete the account, and cannot see another user's state.
 
-A **full-access** token is that account, with one exception. Everything the
+A **full-access** token is that account, with two exceptions. Everything the
 signed-in user could do through the API, including `DELETE /api/v1/me` —
 everything except managing tokens, which is the exception the next paragraph
-is about. Treat a leaked one as a session compromise.
+is about, and administering feeds, which `/api/v1/admin` refuses to any
+token. Treat a leaked one as a session compromise.
 
 Neither can mint or revoke tokens. `/api/v1/me/tokens` requires the browser
 session and answers 403 to a bearer credential however privileged, which is
@@ -80,7 +81,8 @@ answered by this paragraph.
 Several accepted findings are held open on the *shape* of the reference
 deployment rather than on a judgement that the code is right: one instance,
 a small allow-list of operators, an operator-curated source catalogue, and
-no route that lets a user add a feed. They are written up in full in
+no route that lets anyone but an administrator add a feed. They are written
+up in full in
 [ROADMAP.md](ROADMAP.md#security-findings-this-deployment-absorbs), with the
 reasoning for each and the condition that would change its severity.
 
@@ -104,6 +106,11 @@ recognisable as a finding:
 - **Sessions** are an `HttpOnly`, `Secure`, `SameSite=Lax` cookie; only a
   SHA-256 digest of the token is stored. Mutating routes require a signed
   double-submit CSRF token bound to the session it was issued for.
+- **Administration** (`/api/v1/admin`) needs a browser session belonging to a
+  user with `is_admin`, which only the CLI can grant, and re-checks the
+  allow-list on every request. A feed URL set there goes through the same
+  SSRF guard as one set in the CLI, and again at fetch time. An OPML upload
+  is capped at 1 MiB and parsed with DTDs and entities refused.
 - **API tokens** are the second credential and are stored the same way — a
   SHA-256 digest only, 256 bits of `secrets` entropy behind a fixed
   `sretab_pat_` prefix, shown once at creation and never retrievable. They

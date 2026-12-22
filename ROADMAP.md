@@ -69,9 +69,10 @@ that.
   - A `compose.yaml`, for the deployment that sits between the quickstart
     and the quadlets.
   - A denied sign-in should land on the page, not on a JSON 403.
-  - An admin surface for `is_admin`, which nothing sets and nothing reads.
+  - An admin surface for `is_admin` — landed for sources; topics are still
+    CLI-only.
   - Search over the retained items — landed.
-  - A data export, and OPML in the CLI.
+  - A data export. OPML, in the CLI and on the web, has landed.
   - First-screen polish: mark-all-read, per-source freshness, and a second
     mobile breakpoint. Source icons have landed.
   - A `/metrics` endpoint.
@@ -188,8 +189,8 @@ is about the pipeline, not the code.
 Raised by the external review on 18 August, checked against the code rather
 than taken on trust, and then deliberately not fixed. Each is real. What
 holds them open is the shape of the deployment — one instance, three
-allow-listed operators, an operator-curated catalogue with no route that
-adds a feed — and not a judgement that the code is right.
+allow-listed operators, a catalogue only administrators can add to — and not a
+judgement that the code is right.
 
 They are recorded here rather than in [WORKLOG.md](WORKLOG.md) alone for two
 reasons. A finding that lives only in a worklog entry gets re-reported by the
@@ -199,6 +200,18 @@ And the assumption each one rests on is invisible from the code: nothing in
 section to re-read before adding a fourth operator, a second instance, or a
 route that lets a user add a source** — most of what follows changes
 severity at that moment.
+
+**Re-read on 22 December 2026, when administrators gained a route that adds
+one.** It is held to `is_admin`, a browser session, and the allow-list, and
+what it stores goes through the guard the CLI uses, so who may choose a feed
+has widened from "has a shell" to "has an administrator's browser session".
+Of the entries still open, cleartext PostgreSQL traffic is unaffected. The
+`__Host-` one keeps its severity: a cookie-toss signs the victim in as the
+attacker, which confers nothing of the victim's, administrator or not. What
+is new is that a stolen administrator session can aim the fetcher at any
+public https host. The guard, applied on every hop, is what stops that
+reaching a private one. **A route for ordinary users would be a different
+decision** and still needs this section read again.
 
 That caveat used to carry a second half: one item here did not depend on the
 operator count at all, and so was not really absorbed by the deployment's
@@ -1424,6 +1437,12 @@ difference between the two.
   branch as easily as a first-time operator does; and how the ID travels to
   the page is the one open design question, since everything in that
   redirect is a fixed token today and this would be the first value in it.
+- **`is_admin` exists, and nothing sets it or reads it** — **landed for
+  sources**, as `/api/v1/admin` and Settings → Manage feeds, with
+  `sre-tab users grant-admin` to set the flag. Still open: topics on the web,
+  and adding an operator without editing `app.env`. The original entry
+  follows.
+
 - **`is_admin` exists, and nothing sets it or reads it.** The column is on
   `users` with a `false` server default and `MeResponse` carries it to the
   client. That is the entire implementation. Adding an operator means
@@ -1477,7 +1496,8 @@ difference between the two.
   operator's half is OPML, both directions, in the CLI: the catalogue is
   seeded by `sre-tab seed` or assembled one `source add` at a time, and an
   import would turn standing an instance up around somebody's existing
-  reading into a single command.
+  reading into a single command. **The operator's half has landed**, on the
+  web as well as in the CLI; the user's half is still open.
 - **Four things missing from the first screen, none of them deep** — **one
   of the four has landed.** Sources rendered an icon and no source had one:
   [ItemCard.tsx](frontend/src/components/ItemCard.tsx) returned early

@@ -2017,6 +2017,9 @@ podman exec sre-tab-app sre-tab sources add \
 podman exec sre-tab-app sre-tab sources add-medium-tag python --topics python
 ```
 
+`sources edit`, `remove`, `import`, and `export`, and the web page that does
+the same, are under [Managing feeds, and OPML](#managing-feeds-and-opml).
+
 Four things about it are worth knowing before using it.
 
 **A slug has to be lower-case letters and digits joined by single hyphens**,
@@ -2085,6 +2088,58 @@ did not already have; acceptance criterion 5 depends on that.
 source's default topics at ingest, and `GET /feed?topics=…` is literal — an
 item carrying no topics matches no explicit topic filter. Always pass
 `--topics` when adding a source.
+
+<a id="managing-feeds-and-opml"></a>
+### Managing feeds, and OPML
+
+**On the web**, an administrator has Settings → Administration → Manage
+feeds. Nobody is one until you say so, by numeric GitHub ID, after they have
+signed in once:
+
+```bash
+podman exec sre-tab-app sre-tab users list
+podman exec sre-tab-app sre-tab users grant-admin 1234567
+podman exec sre-tab-app sre-tab users revoke-admin 1234567
+```
+
+Both take effect on the next request. So does taking the account off
+`ALLOWED_GITHUB_IDS` and restarting. The admin routes refuse API tokens, so
+scripts use the CLI.
+
+**In the CLI**, options left out of `edit` are left alone:
+
+```bash
+podman exec sre-tab-app sre-tab sources edit lwn --refresh-minutes 120
+podman exec sre-tab-app sre-tab sources remove lwn          # says what it would delete
+podman exec sre-tab-app sre-tab sources remove lwn --yes
+```
+
+`remove` deletes the source's stored items and every reader's bookmarks of
+them. `disable` stops the fetching and keeps both. If a removed source is in
+the seed catalogue, running `sre-tab seed` again puts it back.
+
+**OPML** goes both ways. Standard input and output save copying files into the
+container; note the `-i` on the way in:
+
+```bash
+podman exec sre-tab-app sre-tab sources export > feeds.opml
+podman exec -i sre-tab-app sre-tab sources import - --dry-run < feeds.opml
+podman exec -i sre-tab-app sre-tab sources import - < feeds.opml
+```
+
+- An import only adds. A feed already configured is reported and left as it
+  is, so repeating one is harmless.
+- Every feed is checked as `sources add` checks it. An `http://` feed is
+  refused; the rest of the file still goes in, and the command exits 1.
+- Folders and categories become topics where they match an existing topic's
+  slug or name. Others are listed and dropped, so add the topic first if you
+  want it kept.
+- An export of this instance also carries slugs, refresh intervals, icons,
+  and disabled sources, in attributes other readers ignore.
+- A file is limited to 1 MiB and 500 feeds. Sources refresh one after
+  another, so a large import lengthens every refresh cycle.
+
+A new source reaches a reader's feed once they tick it in their settings.
 
 ### Refresh status
 

@@ -22,6 +22,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.auth import allowlist
 from app.auth.bearer import STATE_ATTRIBUTE, BearerIdentity
 from app.auth.sessions import resolve_session
 from app.db.models import User
@@ -84,7 +85,7 @@ def get_current_user(
 def require_interactive_session(request: Request) -> None:
     """Refuse a request authenticated by API token.
 
-    Attached to the token-management router, and to nothing else. The
+    Attached to the token-management router, and later the push one. The
     reasoning is about what revocation is worth. A ``FULL`` token can
     already do everything the API offers, so letting it also mint and
     revoke tokens costs nothing an attacker did not already have — until
@@ -107,3 +108,27 @@ def require_interactive_session(request: Request) -> None:
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_admin(request: Request, user: CurrentUser) -> User:
+    """An administrator, signed in from a browser.
+
+    Three conditions, because this guards the one surface that changes
+    what the server fetches for everybody. A token is refused however
+    privileged, so a leaked one cannot reconfigure the instance; scripts
+    have the CLI. And the allow-list is read again here because a session
+    is only checked against it at sign-in: removing an administrator from
+    ``ALLOWED_GITHUB_IDS`` has to end this now, not when the cookie does.
+    """
+    if _bearer_identity(request) is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail="Administration needs a signed-in browser session, not an API token.",
+        )
+    settings: Settings = request.app.state.settings
+    if not user.is_admin or not allowlist.is_authorised(user.github_id, settings):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Administrator access is required.")
+    return user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]

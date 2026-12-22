@@ -3,6 +3,38 @@
 Newest entries first. One entry per meaningful unit of work; note decisions
 and deviations, not just activity.
 
+<a id="feed-administration"></a>
+## 2026-12-22 — Managing feeds on the web, and OPML
+
+Built to the two ROADMAP entries under Product, after re-reading the security
+findings they point at; what that settled is recorded there.
+
+**One service, two surfaces.** The source writes moved out of `app/cli` into
+`app/services/source_admin.py` so the web cannot accept what the CLI refuses.
+Moving them showed that `website_url` and `icon_url` had never been checked
+at all. That was tolerable when an operator typed them and is not when a
+stranger's OPML file supplies them.
+
+**A dry run is an import nobody commits.** The preview runs the real import
+and rolls back, so there is no second code path to disagree with the first.
+
+**The browser uploads bytes, not text.** An OPML file declares its own
+encoding; reading it as text first would have garbled any that is not UTF-8.
+
+**A second source on one feed is now refused.** Item URLs are unique across
+sources, so the second one would have stayed empty with nothing to say why.
+
+**The status registry never forgot anything.** `forget()` had no caller, so a
+removed or disabled source counted as failing until a restart, and a
+corrected feed URL sat out the broken one's back-off. `reconcile()` replaces
+it, once per tick.
+
+**`app/api/v1/router.py` gained a line.** It was frozen for the parallel
+build; `/admin` belongs under no existing router.
+
+Checked on macOS with Python 3.13, because the 3.14 container could not be
+started. `tests/postgres` and the 3.14 run were therefore left to CI.
+
 <a id="language-detection"></a>
 ## 2026-09-25 — Reading by language
 

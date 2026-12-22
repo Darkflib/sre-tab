@@ -4,6 +4,8 @@
  */
 import { api, toApiError, unwrap, unwrapEmpty } from './client';
 import type {
+  AdminSource,
+  AdminSourcesResponse,
   ApiToken,
   ApiTokenCreate,
   ApiTokenCreated,
@@ -11,6 +13,7 @@ import type {
   BookmarkPage,
   FeedPage,
   MeResponse,
+  OpmlImportReport,
   Preferences,
   PreferencesPatch,
   PushStatus,
@@ -18,6 +21,8 @@ import type {
   PushTestResult,
   ReadFilter,
   ReadState,
+  SourceCreate,
+  SourcePatch,
   SourcesResponse,
 } from './types';
 
@@ -170,4 +175,48 @@ export function deletePushSubscription(endpoint: string): Promise<void> {
 
 export function sendTestPush(): Promise<PushTestResult> {
   return guard(async () => unwrap(await api.POST('/api/v1/me/push/test')));
+}
+
+/** Source administration. Every one of these is 403 to a non-administrator. */
+export function fetchAdminSources(signal?: AbortSignal): Promise<AdminSourcesResponse> {
+  return guard(async () => unwrap(await api.GET('/api/v1/admin/sources', { signal })));
+}
+
+export function addAdminSource(body: SourceCreate): Promise<AdminSource> {
+  return guard(async () => unwrap(await api.POST('/api/v1/admin/sources', { body })));
+}
+
+export function updateAdminSource(slug: string, body: SourcePatch): Promise<AdminSource> {
+  return guard(async () =>
+    unwrap(await api.PATCH('/api/v1/admin/sources/{slug}', { params: { path: { slug } }, body })),
+  );
+}
+
+export function removeAdminSource(slug: string): Promise<void> {
+  return guard(async () => {
+    unwrapEmpty(await api.DELETE('/api/v1/admin/sources/{slug}', { params: { path: { slug } } }));
+  });
+}
+
+/** A download, so a link the browser follows rather than a fetch. */
+export const OPML_EXPORT_PATH = '/api/v1/admin/opml';
+
+/**
+ * The file goes up as the bytes it is, never as text read here: an OPML
+ * file names its own encoding, and decoding it as UTF-8 first would garble
+ * one that is not.
+ */
+export function importOpml(file: Blob, dryRun: boolean): Promise<OpmlImportReport> {
+  return guard(async () =>
+    unwrap(
+      await api.POST('/api/v1/admin/opml', {
+        params: { query: { dry_run: dryRun } },
+        // The contract types the body as a string; the serialiser is what
+        // is sent.
+        body: '',
+        bodySerializer: () => file,
+        headers: { 'Content-Type': 'application/xml' },
+      }),
+    ),
+  );
 }

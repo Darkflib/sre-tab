@@ -8,6 +8,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Feeds can be managed on the web, and moved in and out as OPML.** An
+  administrator gets Settings → Administration → Manage feeds: add, edit,
+  enable, disable, and remove sources, see which are failing and why,
+  export the catalogue as OPML, and import one after a preview of exactly
+  what it would add. The CLI gains the same: `sre-tab sources edit`,
+  `remove`, `export`, and `import` (`--dry-run`, and `-` for standard
+  input). `sre-tab users grant-admin <GitHub ID>` makes an administrator,
+  which is the first thing to set or read `users.is_admin`.
+
+  An import only adds. Feeds already here are left alone, one bad entry
+  does not cost the rest, and folders become topics only where a topic
+  already exists. The admin routes refuse API tokens however privileged
+  and re-check the allow-list on every request. No migration and no new
+  dependency. See
+  [deploy/README.md](deploy/README.md#managing-feeds-and-opml).
+
+  Three rules are new for `sources add` as well: a website or icon URL
+  must be http(s) on a public host name, a feed URL already in use by
+  another source is refused, and a refresh interval is at most 43,200
+  minutes. A source that is removed, disabled, or given a new feed URL
+  also stops counting as failing in the health check without a restart,
+  and a changed refresh interval applies from the next tick.
+
 - **Notifications on a phone, as a digest.** Turn them on per device under
   Settings → Notifications, and the installed app gets at most one every
   four hours (`PUSH_DIGEST_INTERVAL_MINUTES`) saying how many unread items

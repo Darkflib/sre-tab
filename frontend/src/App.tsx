@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { AppShell } from './components/AppShell';
+import { AdminFeedsPage } from './routes/AdminFeedsPage';
 import { AuthenticatedArea } from './routes/AuthenticatedArea';
 import { BookmarksPage } from './routes/BookmarksPage';
 import { FeedPage } from './routes/FeedPage';
@@ -28,6 +29,7 @@ export function App() {
             <Route path="/feed" element={<FeedPage />} />
             <Route path="/bookmarks" element={<BookmarksPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/feeds" element={<AdminFeedsPage />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

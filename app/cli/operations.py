@@ -4,12 +4,8 @@ Every function takes a :class:`~sqlalchemy.orm.Session` and does not
 commit — the caller owns the transaction (AGENTS.md, "Transactions").
 :mod:`app.cli` opens the session and commits.
 
-Feed URLs are validated here rather than at the call site, because the
-validation is the interesting part: :meth:`UrlGuard.check_static` is the
-whole SSRF guard minus DNS, so a URL that would be refused at fetch time
-is refused at ``add`` time instead — where an operator can read the
-reason and fix it, rather than discovering it as a failing source hours
-later.
+Writes to a source live in :mod:`app.services.source_admin`, which the
+admin API shares, and are re-exported here for the CLI.
 """
 
 from __future__ import annotations
@@ -21,7 +17,7 @@ from datetime import datetime
 from sqlalchemy import delete, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from app.cli.catalogue import SOURCES, TOPICS, SeedSource, medium_source, slug_problem
+from app.cli.catalogue import SOURCES, TOPICS, SeedSource, medium_source
 from app.db.models import (
     FeedItem,
     FeedItemTopic,
@@ -30,31 +26,39 @@ from app.db.models import (
     SourceTopic,
     Topic,
     TopicOrigin,
+    User,
 )
 from app.ingest.language import LanguageDetectionError, detect_language_strict
 from app.ingest.store import insert_rule_links
 from app.ingest.topicrules import topics_for_url
-from app.ingest.urlguard import UrlGuard, assert_supported_endpoint
+from app.services.source_admin import (
+    OperatorError,
+    RemovalImpact,
+    SourceChanges,
+    add_source,
+    link_topics,
+    removal_impact,
+    remove_source,
+    require_slug,
+    set_source_enabled,
+    set_source_topics,
+    slug_problem,
+    update_source,
+    validate_feed_url,
+)
 
-_GUARD = UrlGuard()
-
-
-class OperatorError(Exception):
-    """A problem the operator can fix; the CLI prints it without a
-    traceback."""
-
-
-def _require_slug(slug: str, kind: str) -> None:
-    """Refuse a slug the rest of the system cannot round-trip.
-
-    Same reasoning as the feed-URL check above, one field along: the
-    operator is the one who can fix it, and they can only fix it while
-    they are still looking at the command they typed. Deferred, the
-    symptom is a source that lists correctly and filters to nothing.
-    """
-    problem = slug_problem(slug)
-    if problem is not None:
-        raise OperatorError(f"{kind} slug {slug!r} is not usable: it {problem}")
+__all__ = [
+    "OperatorError",
+    "RemovalImpact",
+    "SourceChanges",
+    "add_source",
+    "removal_impact",
+    "remove_source",
+    "set_source_enabled",
+    "set_source_topics",
+    "update_source",
+    "validate_feed_url",
+]
 
 
 @dataclass(frozen=True)
@@ -126,38 +130,6 @@ class LanguageReport:
         return bool(self.items_changed)
 
 
-# --- validation ---------------------------------------------------------
-
-
-def validate_feed_url(raw_url: str) -> str:
-    """Config-time URL validation. Returns the normalised URL to store.
-
-    No DNS, so this is safe to run against a URL nobody has approved yet
-    and cheap enough to run on every write. The endpoint check is called
-    explicitly as well as through ``check_static``: GraphQL and sitemap
-    endpoints are the v2 deferral an operator is most likely to trip
-    over, and naming it here is what makes the refusal legible.
-
-    ``check_static`` is applied to its own output, which is not
-    belt-and-braces. It normalises the host — trailing dot stripped, case
-    folded — and a host can *become* an obfuscated IP literal only once
-    that has happened: ``https://0x7f.0.0.1./rss`` is an ordinary-looking
-    name on the first pass and ``0x7f.0.0.1`` on the second, which is
-    127.0.0.1. Fetch time catches these anyway, because ``validate``
-    re-judges the normalised host as a literal before resolving — but
-    catching it hours earlier, at ``source add``, is the entire point of
-    this function, and demanding that validation be a fixpoint is what
-    makes that true for the whole family rather than one URL at a time.
-    """
-    try:
-        url = _GUARD.check_static(raw_url)
-        url = _GUARD.check_static(str(url))
-        assert_supported_endpoint(url)
-    except Exception as exc:
-        raise OperatorError(f"refused feed URL: {exc}") from exc
-    return str(url)
-
-
 # --- topics -------------------------------------------------------------
 
 
@@ -166,7 +138,7 @@ def list_topics(db: Session) -> list[Topic]:
 
 
 def add_topic(db: Session, *, slug: str, name: str) -> Topic:
-    _require_slug(slug, "topic")
+    require_slug(slug, "topic")
     if db.scalar(select(Topic).where(Topic.slug == slug)) is not None:
         raise OperatorError(f"topic {slug!r} already exists")
     topic = Topic(slug=slug, name=name)
@@ -207,37 +179,6 @@ def list_sources(db: Session) -> list[SourceView]:
     ]
 
 
-def add_source(
-    db: Session,
-    *,
-    slug: str,
-    name: str,
-    feed_url: str,
-    website_url: str,
-    refresh_minutes: int,
-    topics: Sequence[str] = (),
-    icon_url: str | None = None,
-) -> Source:
-    _require_slug(slug, "source")
-    if db.scalar(select(Source).where(Source.slug == slug)) is not None:
-        raise OperatorError(f"source {slug!r} already exists")
-    if refresh_minutes < 1:
-        raise OperatorError("refresh interval must be at least one minute")
-
-    source = Source(
-        slug=slug,
-        name=name,
-        feed_url=validate_feed_url(feed_url),
-        website_url=website_url,
-        refresh_minutes=refresh_minutes,
-        icon_url=icon_url,
-    )
-    db.add(source)
-    db.flush()
-    _link_topics(db, source, topics)
-    return source
-
-
 def add_medium_tag(db: Session, tag: str, *, topics: Sequence[str] = ()) -> Source:
     """Expand ``medium.com/feed/tag/<tag>`` into an ordinary source row."""
     seed = medium_source(tag, topics=tuple(topics))
@@ -252,22 +193,25 @@ def add_medium_tag(db: Session, tag: str, *, topics: Sequence[str] = ()) -> Sour
     )
 
 
-def set_source_enabled(db: Session, slug: str, *, enabled: bool) -> Source:
-    source = db.scalar(select(Source).where(Source.slug == slug))
-    if source is None:
-        raise OperatorError(f"no source {slug!r}")
-    source.enabled = enabled
+# --- administrators -----------------------------------------------------
+
+
+def list_users(db: Session) -> list[User]:
+    return list(db.scalars(select(User).order_by(User.id)))
+
+
+def set_user_admin(db: Session, github_id: int, *, is_admin: bool) -> User:
+    """Grant or withdraw the admin page. By numeric GitHub ID, as the
+    allow-list is: a login can be renamed and then claimed by someone else."""
+    user = db.scalar(select(User).where(User.github_id == github_id))
+    if user is None:
+        raise OperatorError(
+            f"no user with GitHub ID {github_id}; they have to sign in once first "
+            "(`sre-tab users list` shows everyone who has)"
+        )
+    user.is_admin = is_admin
     db.flush()
-    return source
-
-
-def set_source_topics(db: Session, slug: str, topics: Sequence[str]) -> Source:
-    source = db.scalar(select(Source).where(Source.slug == slug))
-    if source is None:
-        raise OperatorError(f"no source {slug!r}")
-    db.execute(delete(SourceTopic).where(SourceTopic.source_id == source.id))
-    _link_topics(db, source, topics)
-    return source
+    return user
 
 
 # --- status -------------------------------------------------------------
@@ -355,7 +299,7 @@ def seed_catalogue(db: Session, sources: Sequence[SeedSource] = SOURCES) -> Seed
             db.add(source)
             db.flush()
             sources_added.append(seed.slug)
-        links_added += _link_topics(db, source, seed.topics)
+        links_added += link_topics(db, source, seed.topics)
 
     db.flush()
     return SeedReport(
@@ -363,36 +307,6 @@ def seed_catalogue(db: Session, sources: Sequence[SeedSource] = SOURCES) -> Seed
         sources_added=tuple(sources_added),
         topic_links_added=links_added,
     )
-
-
-def _link_topics(db: Session, source: Source, topics: Sequence[str]) -> int:
-    """Attach topic slugs to a source. Returns the number of new links.
-
-    Every item ingested from this source inherits these topics, so an
-    unlinked source produces items with no topics — invisible under an
-    explicit ``?topics=`` filter, which is literal by design.
-    """
-    if not topics:
-        return 0
-
-    known = dict(
-        db.execute(select(Topic.slug, Topic.id).where(Topic.slug.in_(topics))).tuples().all()
-    )
-    unknown = sorted(set(topics) - known.keys())
-    if unknown:
-        raise OperatorError(f"unknown topic slugs: {', '.join(unknown)}")
-
-    existing = set(
-        db.scalars(select(SourceTopic.topic_id).where(SourceTopic.source_id == source.id))
-    )
-    added = 0
-    for slug in dict.fromkeys(topics):
-        topic_id = known[slug]
-        if topic_id not in existing:
-            db.add(SourceTopic(source_id=source.id, topic_id=topic_id))
-            added += 1
-    db.flush()
-    return added
 
 
 # --- re-tagging ---------------------------------------------------------

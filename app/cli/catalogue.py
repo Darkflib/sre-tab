@@ -19,10 +19,11 @@ one an operator explicitly configured.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 from app.ingest.kev import CATALOGUE_PAGE_URL, CISA_KEV_FEED_URL
+from app.services.source_admin import SLUG_PATTERN
+from app.services.source_admin import slug_problem as slug_problem
 
 #: Widened past developer news because the catalogue is: BBC and the
 #: Guardian are in it, so the taxonomy needs general-news topics too.
@@ -144,36 +145,6 @@ SOURCES: tuple[SeedSource, ...] = (
 )
 
 MEDIUM_REFRESH_MINUTES = 60
-
-#: The shape every source and topic slug must have: lower-case
-#: alphanumerics joined by single interior hyphens.
-#:
-#: A slug is not an inert label. It is written into the browser's query
-#: string, joined into the client's paged-resource cache key, and matched
-#: against ``Source.slug``/``Topic.slug`` in the feed query — three
-#: consumers that each assume something different about its shape. A slug
-#: containing the client's separators is split in two on the way through
-#: the URL, so the operator gets a source the feed cannot filter to and no
-#: error anywhere. Enforcing the shape at the point the operator chooses
-#: it is the same trade ``validate_feed_url`` makes above: fail where the
-#: mistake was made, not three components downstream.
-SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-
-#: ``sources.slug`` and ``topics.slug`` are ``String(64)``. PostgreSQL
-#: rejects a longer value and SQLite accepts it, so an unchecked slug is
-#: also a dialect divergence that only shows up in production.
-SLUG_MAX_LENGTH = 64
-
-
-def slug_problem(value: str) -> str | None:
-    """Why ``value`` is not a usable slug, or ``None`` if it is."""
-    if not value:
-        return "must not be empty"
-    if len(value) > SLUG_MAX_LENGTH:
-        return f"must be at most {SLUG_MAX_LENGTH} characters, got {len(value)}"
-    if not SLUG_PATTERN.match(value):
-        return "must be lower-case letters and digits, joined by single hyphens"
-    return None
 
 
 class InvalidMediumTag(ValueError):
