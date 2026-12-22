@@ -166,6 +166,13 @@ class SourceStatusRegistry:
         with self._lock:
             status = self._statuses.get(source_id)
         if status is not None:
+            if status.last_attempt_at is not None and refresh_minutes is not None:
+                # Not next_due_at: that was fixed at the last attempt, and
+                # the interval may have been edited since.
+                return (
+                    status.last_attempt_at + _interval(refresh_minutes, status.consecutive_failures)
+                    <= moment
+                )
             return status.next_due_at is None or status.next_due_at <= moment
 
         persisted = self._load(source_id)

@@ -281,6 +281,38 @@ def test_a_source_that_is_disabled_stops_counting_as_failing(
     assert ingest_service.status.failing() == []
 
 
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_new_refresh_interval_applies_without_a_restart(
+    ingest_service: IngestService, db_session: Session, source: Source, failed: bool
+) -> None:
+    source.refresh_minutes = 300
+    db_session.commit()
+    if failed:
+        ingest_service.status.record_failure(
+            source_id=source.id,
+            slug=source.slug,
+            refresh_minutes=300,
+            error_class="X",
+            detail="",
+            now=NOW,
+        )
+    else:
+        ingest_service.status.record_success(
+            source_id=source.id,
+            slug=source.slug,
+            refresh_minutes=300,
+            item_count=0,
+            inserted_count=0,
+            now=NOW,
+        )
+    later = NOW + timedelta(minutes=20)
+    assert ingest_service.due_sources(now=later) == []
+
+    source.refresh_minutes = 10
+    db_session.commit()
+    assert [ref.id for ref in ingest_service.due_sources(now=later)] == [source.id]
+
+
 # --- prune --------------------------------------------------------------
 
 

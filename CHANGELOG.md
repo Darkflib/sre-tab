@@ -28,7 +28,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   must be http(s) on a public host name, a feed URL already in use by
   another source is refused, and a refresh interval is at most 43,200
   minutes. A source that is removed, disabled, or given a new feed URL
-  also stops counting as failing in the health check without a restart.
+  also stops counting as failing in the health check without a restart,
+  and a changed refresh interval applies from the next tick.
 
 - **Notifications on a phone, as a digest.** Turn them on per device under
   Settings → Notifications, and the installed app gets at most one every
