@@ -3,7 +3,7 @@
 Phase 1 agents import from these modules and never edit them; a schema
 gap is escalated. The auth endpoints have no module here deliberately —
 they carry no JSON bodies (redirects and a 204), so there is nothing to
-freeze. ``tokens`` and ``push`` are the exception to the shape rather than to the
+freeze. ``tokens``, ``push``, and ``admin`` are the exception to the shape rather than to the
 rule: each is a *new* module for a surface that did not exist in v1, added
 whole rather than patched into an existing one, so nothing anybody
 compiles against has changed meaning.
@@ -12,6 +12,15 @@ Topics and sources are referenced by slug throughout the API surface;
 numeric IDs stay internal to the database.
 """
 
+from app.api.v1.schemas.admin import (
+    AdminSourceOut,
+    AdminSourcesResponse,
+    ImportedSource,
+    OpmlImportReport,
+    RefusedFeed,
+    SourceCreate,
+    SourcePatch,
+)
 from app.api.v1.schemas.bookmarks import BookmarkOut, BookmarkPage
 from app.api.v1.schemas.common import ErrorResponse
 from app.api.v1.schemas.feed import FeedItemOut, FeedPage, FeedSourceRef
@@ -28,6 +37,8 @@ from app.api.v1.schemas.tokens import (
 )
 
 __all__ = [
+    "AdminSourceOut",
+    "AdminSourcesResponse",
     "ApiTokenCreate",
     "ApiTokenCreated",
     "ApiTokenList",
@@ -39,7 +50,9 @@ __all__ = [
     "FeedPage",
     "FeedSourceRef",
     "HealthResponse",
+    "ImportedSource",
     "MeResponse",
+    "OpmlImportReport",
     "PreferencesOut",
     "PreferencesPatch",
     "ProbeStatus",
@@ -49,7 +62,10 @@ __all__ = [
     "PushTestResult",
     "ReadStateOut",
     "ReadStateUpdate",
+    "RefusedFeed",
+    "SourceCreate",
     "SourceOut",
+    "SourcePatch",
     "SourcesResponse",
     "TopicOut",
     "UserOut",

@@ -90,9 +90,11 @@ class IngestService:
 
     def due_sources(self, *, now: datetime | None = None) -> list[SourceRef]:
         moment = now or datetime.now(UTC)
+        sources = self.enabled_sources()
+        self.status.reconcile({source.id: source.feed_url for source in sources})
         return [
             source
-            for source in self.enabled_sources()
+            for source in sources
             # refresh_minutes lets the registry turn a persisted
             # last_fetched_at into a due time when this process has no
             # memory of the source — after a restart, or on a replica.

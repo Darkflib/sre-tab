@@ -1,7 +1,8 @@
 """Operator CLI: the source and topic catalogue, and scheduled maintenance.
 
-The PRD gives the administrator role no UI: "in v1 this can be an
-operator-only CLI or an admin database flag". This is that CLI.
+Sources can also be managed on the web by an administrator, which is what
+``users grant-admin`` makes somebody. Both go through
+:mod:`app.services.source_admin`, so they accept and refuse the same things.
 
 Run it wherever ``DATABASE_URL`` points, which in the deployment means
 inside the application container::
@@ -33,6 +34,7 @@ from app.cli import operations as ops
 from app.cli.catalogue import InvalidMediumTag
 from app.db.engine import create_db_engine
 from app.db.session import build_session_factory
+from app.services import opml
 from app.services import public_snapshot as snapshots
 from app.settings import get_settings
 
@@ -195,6 +197,125 @@ def _set_source_enabled(args: argparse.Namespace, *, enabled: bool) -> int:
         ops.set_source_enabled(session, args.slug, enabled=enabled)
         session.commit()
     print(f"source {args.slug} {'enabled' if enabled else 'disabled'}")
+    return 0
+
+
+def _cmd_sources_edit(args: argparse.Namespace) -> int:
+    changes = ops.SourceChanges(
+        name=args.name,
+        feed_url=args.feed_url,
+        website_url=args.website_url,
+        icon_url=args.icon_url,
+        refresh_minutes=args.refresh_minutes,
+        topics=_split_topics(args.topics) if args.topics is not None else None,
+    )
+    if changes == ops.SourceChanges():
+        raise ops.OperatorError("nothing to change; pass at least one option")
+    with _session(args.database_url) as session:
+        ops.update_source(session, args.slug, changes)
+        session.commit()
+    print(f"updated source {args.slug}")
+    return 0
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def _cmd_sources_remove(args: argparse.Namespace) -> int:
+    with _session(args.database_url) as session:
+        impact = ops.removal_impact(session, args.slug)
+        losses = f"{_count(impact.items, 'item')} and {_count(impact.bookmarks, 'bookmark')}"
+        if not args.yes:
+            raise ops.OperatorError(
+                f"removing {args.slug} also deletes {losses}, and cannot be undone. "
+                f"Pass --yes to do it, or keep them with `sre-tab sources disable {args.slug}`"
+            )
+        ops.remove_source(session, args.slug)
+        session.commit()
+    print(f"removed source {args.slug} with {losses}")
+    return 0
+
+
+def _cmd_sources_export(args: argparse.Namespace) -> int:
+    with _session(args.database_url) as session:
+        document = opml.export_opml(session)
+    if args.file is None:
+        sys.stdout.write(document.decode("utf-8"))
+        return 0
+    try:
+        args.file.write_bytes(document)
+    except OSError as exc:
+        raise ops.OperatorError(f"cannot write {args.file}: {exc.strerror or exc}") from exc
+    print(f"wrote {args.file}")
+    return 0
+
+
+def _cmd_sources_import(args: argparse.Namespace) -> int:
+    """Exits 1 when any feed was refused, so a script notices; the rest of
+    the file is imported regardless."""
+    limit = opml.MAX_OPML_BYTES + 1
+    try:
+        if str(args.file) == "-":
+            content = sys.stdin.buffer.read(limit)
+        else:
+            with args.file.open("rb") as handle:
+                content = handle.read(limit)
+    except OSError as exc:
+        raise ops.OperatorError(f"cannot read {args.file}: {exc.strerror or exc}") from exc
+
+    with _session(args.database_url) as session:
+        report = opml.import_opml(session, content)
+        if not args.dry_run:
+            session.commit()
+
+    print(f"{'would add' if args.dry_run else 'added'} {_count(len(report.added), 'source')}")
+    for entry in report.added:
+        print(f"  {entry.slug} -> {entry.feed_url} [{','.join(entry.topics) or 'no topics'}]")
+    if report.skipped:
+        print(f"already configured, left alone: {len(report.skipped)}")
+        for entry in report.skipped:
+            print(f"  {entry.slug} -> {entry.feed_url}")
+    if report.unmatched_labels:
+        print(f"labels that name no topic here: {', '.join(report.unmatched_labels)}")
+    if report.refused:
+        print(f"refused {_count(len(report.refused), 'feed')}:", file=sys.stderr)
+        for refusal in report.refused:
+            print(f"  {refusal.name or refusal.feed_url}: {refusal.reason}", file=sys.stderr)
+    return 1 if report.refused else 0
+
+
+def _cmd_users_list(args: argparse.Namespace) -> int:
+    with _session(args.database_url) as session:
+        users = ops.list_users(session)
+    if not users:
+        print("nobody has signed in yet")
+        return 0
+    print(
+        _table(
+            ("GITHUB ID", "LOGIN", "ADMIN"),
+            [
+                (str(user.github_id), user.github_login, "yes" if user.is_admin else "—")
+                for user in users
+            ],
+        )
+    )
+    return 0
+
+
+def _cmd_users_grant_admin(args: argparse.Namespace) -> int:
+    return _set_user_admin(args, is_admin=True)
+
+
+def _cmd_users_revoke_admin(args: argparse.Namespace) -> int:
+    return _set_user_admin(args, is_admin=False)
+
+
+def _set_user_admin(args: argparse.Namespace, *, is_admin: bool) -> int:
+    with _session(args.database_url) as session:
+        login = ops.set_user_admin(session, args.github_id, is_admin=is_admin).github_login
+        session.commit()
+    print(f"{login} ({args.github_id}) is {'now' if is_admin else 'no longer'} an administrator")
     return 0
 
 
@@ -693,6 +814,80 @@ def build_parser() -> argparse.ArgumentParser:
     set_topics.add_argument("slug")
     set_topics.add_argument("--topics", required=True, help="Comma-separated topic slugs.")
     set_topics.set_defaults(handler=_cmd_sources_set_topics)
+
+    edit = sources.add_parser(
+        "edit",
+        help="Change a source; options left out are left alone.",
+        description="The slug cannot be changed: saved selections name it.",
+    )
+    edit.add_argument("slug")
+    edit.add_argument("--name")
+    edit.add_argument("--feed-url", help="Checked as `add` checks it; fetched at once.")
+    edit.add_argument("--website-url")
+    edit.add_argument("--icon-url", help="Pass an empty string to clear it.")
+    edit.add_argument("--refresh-minutes", type=int)
+    edit.add_argument("--topics", help="Comma-separated topic slugs, replacing the current ones.")
+    edit.set_defaults(handler=_cmd_sources_edit)
+
+    remove = sources.add_parser(
+        "remove",
+        help="Delete a source, its items, and readers' bookmarks of them.",
+        description="Without --yes, says what would be deleted and stops. See also `disable`.",
+    )
+    remove.add_argument("slug")
+    remove.add_argument("--yes", action="store_true", help="Delete it.")
+    remove.set_defaults(handler=_cmd_sources_remove)
+
+    export_file = sources.add_parser(
+        "export",
+        help="Write every source as OPML.",
+        description=(
+            "Topics are written as OPML categories. Slugs, refresh intervals, and "
+            "disabled sources survive a round trip through `sources import`."
+        ),
+    )
+    export_file.add_argument(
+        "file", nargs="?", type=Path, help="File to write (default: standard output)."
+    )
+    export_file.set_defaults(handler=_cmd_sources_export)
+
+    import_file = sources.add_parser(
+        "import",
+        help="Add the feeds in an OPML file.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Only adds. A feed already configured is reported and left as it is, so\n"
+            "importing the same file twice is harmless. Each new feed is checked as\n"
+            "`add` checks it, so an http:// feed is refused; the others still go in,\n"
+            "and the command then exits 1.\n"
+            "\n"
+            "Folders and categories become topics where they match one that exists.\n"
+            "Topics are never created: add them first with `sre-tab topics add`.\n"
+            "\n"
+            "From outside the container, use standard input:\n"
+            "\n"
+            "  podman exec -i sre-tab-app sre-tab sources import - < feeds.opml"
+        ),
+    )
+    import_file.add_argument("file", type=Path, help="OPML file, or - for standard input.")
+    import_file.add_argument(
+        "--dry-run", action="store_true", help="Report what would change without writing anything."
+    )
+    import_file.set_defaults(handler=_cmd_sources_import)
+
+    users = commands.add_parser(
+        "users", help="List users and choose who may administer sources on the web."
+    ).add_subparsers(dest="users_command", required=True)
+    users.add_parser("list", help="Everyone who has signed in.").set_defaults(
+        handler=_cmd_users_list
+    )
+    for name, handler, helptext in (
+        ("grant-admin", _cmd_users_grant_admin, "Let a user manage sources on the web."),
+        ("revoke-admin", _cmd_users_revoke_admin, "Withdraw it; takes effect at once."),
+    ):
+        sub = users.add_parser(name, help=helptext)
+        sub.add_argument("github_id", type=int, help="Numeric GitHub ID, not the login.")
+        sub.set_defaults(handler=handler)
 
     topics = commands.add_parser("topics", help="Manage the topic taxonomy.").add_subparsers(
         dest="topics_command", required=True

@@ -24,6 +24,7 @@ failing the refresh over its own bookkeeping would be the wrong trade.
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
@@ -129,6 +130,7 @@ class SourceStatusRegistry:
     def __init__(self, session_factory: sessionmaker[Session] | None = None) -> None:
         self._lock = threading.Lock()
         self._statuses: dict[int, SourceStatus] = {}
+        self._feed_urls: dict[int, str] = {}
         self._session_factory = session_factory
 
     # -- reads -----------------------------------------------------------
@@ -235,10 +237,20 @@ class SourceStatusRegistry:
             next_due_at=moment + _backoff(refresh_minutes, failures),
         )
 
-    def forget(self, source_id: int) -> None:
-        """Drop a source that is no longer configured or enabled."""
+    def reconcile(self, feed_urls: Mapping[int, str]) -> None:
+        """Forget what no longer describes the configuration.
+
+        ``feed_urls`` is every enabled source. A source that has gone
+        would otherwise be counted as failing until a restart, and one
+        given a new feed URL would sit out the old URL's back-off.
+        """
         with self._lock:
-            self._statuses.pop(source_id, None)
+            for source_id in list(self._statuses):
+                known = self._feed_urls.get(source_id)
+                current = feed_urls.get(source_id)
+                if current is None or (known is not None and known != current):
+                    del self._statuses[source_id]
+            self._feed_urls = dict(feed_urls)
 
     def _update(self, source_id: int, slug: str, **fields: object) -> SourceStatus:
         with self._lock:

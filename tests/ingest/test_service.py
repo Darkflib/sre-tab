@@ -265,6 +265,22 @@ def test_a_never_fetched_source_is_due_immediately(
     assert [ref.id for ref in ingest_service.due_sources()] == [source.id]
 
 
+@respx.mock
+def test_a_source_that_is_disabled_stops_counting_as_failing(
+    ingest_service: IngestService, db_session: Session, source: Source, source_ref: SourceRef
+) -> None:
+    respx.get(PINNED_URL).mock(side_effect=httpx.ConnectError("down"))
+    ingest_service.due_sources(now=NOW)
+    ingest_service.refresh_source(source_ref, now=NOW)
+    assert ingest_service.due_sources(now=NOW) == []
+    assert [status.source_id for status in ingest_service.status.failing()] == [source_ref.id]
+
+    source.enabled = False
+    db_session.commit()
+    ingest_service.due_sources(now=NOW)
+    assert ingest_service.status.failing() == []
+
+
 # --- prune --------------------------------------------------------------
 
 

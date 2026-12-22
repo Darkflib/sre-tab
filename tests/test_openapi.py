@@ -43,7 +43,7 @@ def _as_committed(spec: dict[str, Any]) -> bytes:
 
 
 # The PRD's twelve endpoints, plus healthz, plus the three API-token
-# routes and four Web Push routes added after v1: (path, method) operations.
+# routes, four Web Push routes, and six admin routes added after v1: (path, method) operations.
 EXPECTED_OPERATIONS = {
     ("/api/v1/healthz", "get"),
     ("/api/v1/auth/github/start", "get"),
@@ -65,6 +65,12 @@ EXPECTED_OPERATIONS = {
     ("/api/v1/me/push/subscriptions", "post"),
     ("/api/v1/me/push/subscriptions", "delete"),
     ("/api/v1/me/push/test", "post"),
+    ("/api/v1/admin/sources", "get"),
+    ("/api/v1/admin/sources", "post"),
+    ("/api/v1/admin/sources/{slug}", "patch"),
+    ("/api/v1/admin/sources/{slug}", "delete"),
+    ("/api/v1/admin/opml", "get"),
+    ("/api/v1/admin/opml", "post"),
 }
 
 

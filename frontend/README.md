@@ -60,7 +60,7 @@ against the document; Node's undici throws.
 - **Base path:** `/`. The app is served at the origin root; there is no
   sub-path build.
 - **History fallback:** required. Client routes are `/`, `/onboarding`,
-  `/feed`, `/bookmarks`, `/settings`; unknown paths must fall back to
+  `/feed`, `/bookmarks`, `/settings`, `/settings/feeds`; unknown paths must fall back to
   `index.html`, *except* `/api/*`, which proxies upstream to FastAPI.
 - **Caching:** `dist/assets/*` are content-hashed and safe to serve
   `immutable`. `dist/index.html`, `dist/theme-init.js`, and `dist/sw.js` are

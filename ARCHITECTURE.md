@@ -630,6 +630,8 @@ enforced only in prose is not enforced.
 | A token does not outlive its owner's place on the allow-list | `allowlist.is_authorised` re-checked on every bearer request, not only at sign-in |
 | A revoked or expired token cannot authenticate | `resolve_token`'s `WHERE`: `revoked_at IS NULL` and the expiry predicate, evaluated in SQL rather than after the load |
 | Revocation cannot be undone by the token it revoked | `/api/v1/me/tokens` refuses a bearer credential, so a leaked token cannot mint a replacement first |
+| Only an administrator in a browser can change the catalogue over HTTP | `require_admin` on the whole `/api/v1/admin` router: `is_admin`, no bearer credential, and the allow-list re-read per request |
+| The web and the CLI accept the same sources | Both write through `app/services/source_admin.py`, OPML imports included |
 | No route opens a database session | The `get_db` dependency; routes commit, nothing below them does |
 | No implicit lazy load in a request path | `lazy="raise"` on every relationship in `app/db/models.py` |
 | No URL outside the catalogue is fetched as an entry point | The allow-list is the source's own `feed_url`, read from the database each refresh. A redirect destination is not in the catalogue and is reached — see the next row, which is what covers it |
