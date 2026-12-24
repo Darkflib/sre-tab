@@ -761,6 +761,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **No dependency caches in docs.yml either, and es-toolkit 1.54.0 in
+  the doc checks.** ci.yml dropped its caches in the cache-poisoning fix;
+  docs.yml still had setup-uv and setup-node caching on, and Actions caches
+  are shared across a repository's workflows by key. They are now off there
+  too, so no workflow writes a cache. `.github/scripts` overrides mermaid's
+  transitive es-toolkit 1.52.0 to 1.54.0 (GHSA-mc5p-3gj7-h877, high, code
+  injection through `compat.template`); `npm audit` there now reports 0.
+
 - **CI actions on their current releases, and semver 6.3.2 in the
   frontend.** setup-uv 10.4.2, setup-node 7.2.0, cosign-installer 4.1.4,
   and sbom-action 0.24.4, each still pinned to its full commit SHA, with
