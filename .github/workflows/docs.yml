@@ -63,12 +63,17 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.9"
-          enable-cache: true
+          # No dependency caches here either (see the note at the top of
+          # ci.yml). Actions caches are shared across the repository's
+          # workflows by key, so a cache this workflow wrote on main would sit
+          # waiting for any ci.yml job that later turned caching back on.
+          # Keeping every workflow cache-free means the release build's
+          # inputs never depend on what an earlier run left behind.
+          enable-cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
 
       # Printed before it runs so a failure downstream can be read against
       # the exact script, without rebuilding it mentally from the document.
@@ -149,8 +154,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: .github/scripts/package-lock.json
+          package-manager-cache: false
 
       # `npm ci`, not `npm install`: the whole dependency graph is committed
       # in .github/scripts/package-lock.json, so the parser this gate imports
