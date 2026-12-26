@@ -110,7 +110,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.14.0"
           enable-cache: false
       - run: uv sync --locked --all-groups
 
@@ -168,7 +168,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.14.0"
           enable-cache: false
       - run: uv sync --locked --all-groups
       - name: pytest — PostgreSQL dialect paths, advisory locks, migrations
@@ -192,7 +192,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.14.0"
           enable-cache: false
       - run: uv sync --locked --all-groups
       # --skip-editable: uv installs the project itself into the venv, and
@@ -260,7 +260,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.14.0"
           enable-cache: false
 
       # Run from an ephemeral tool environment rather than the project's
@@ -280,7 +280,7 @@ jobs:
           # would skip the report inspection below, which is the half that
           # decides whether the run meant anything.
           set +e
-          uvx semgrep==1.186.0 scan \
+          uvx semgrep==1.190.0 scan \
             --metrics=off --disable-version-check --oss-only \
             --config p/python \
             --config p/javascript \
