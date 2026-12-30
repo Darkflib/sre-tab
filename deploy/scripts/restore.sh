@@ -74,7 +74,7 @@ EOF
 }
 
 engine=podman
-image=docker.io/library/postgres:18-trixie@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+image=docker.io/library/postgres:19-trixie@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
 network=systemd-sre-tab
 db_host=sre-tab-db
 database=sretab
