@@ -1,0 +1,12 @@
+# Keep entries narrow: one rule, exact files, the exact value, and
+# condition = "AND". Never allowlist a real credential, even a revoked one.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The P-256 curve class from the cryptography library, named in an isinstance() check beside `private_key`; an identifier, not key material"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexes = ['''^ec\.SECP256R1$''']
+paths = ['''^app/push/vapid\.py$''']
