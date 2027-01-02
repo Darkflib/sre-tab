@@ -62,7 +62,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.14.0"
           # No dependency caches here either (see the note at the top of
           # ci.yml). Actions caches are shared across the repository's
           # workflows by key, so a cache this workflow wrote on main would sit
