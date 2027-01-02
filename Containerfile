@@ -36,7 +36,7 @@
 # --- Frontend -------------------------------------------------------------
 # Node 24 covers frontend/package.json's ">=20.19" floor (Vite 8's minimum)
 # with room to spare.
-FROM node:24-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 AS frontend
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS frontend
 
 WORKDIR /build
 
@@ -66,7 +66,7 @@ RUN VITE_SRE_TAB_COMMIT="$SRE_TAB_COMMIT" \
 FROM ghcr.io/astral-sh/uv:0.12.5@sha256:e85be844203885286c60ffad8a858d48afb6c5a5c237ca0e67f12e74b8f174b1 AS uv
 
 # --- Python build ---------------------------------------------------------
-FROM python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS builder
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS builder
 
 COPY --from=uv /uv /bin/uv
 
@@ -95,7 +95,7 @@ COPY app ./app
 RUN uv sync --frozen --no-dev --no-editable
 
 # --- Runtime --------------------------------------------------------------
-FROM python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
